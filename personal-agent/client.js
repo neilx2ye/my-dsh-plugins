@@ -48,6 +48,13 @@ window.__ModuleLoader__.load({
     const GROUP_STATE_URL = 'api/personal-agent/group/state';
     /** Post one message to a multi-agent group. */
     const GROUP_SEND_URL = 'api/personal-agent/group/send';
+    const HANDOFFS_URL = 'api/personal-agent/handoffs';
+    const BOT_RUNTIME_URL = 'api/personal-agent/bot-runtime';
+    const BOT_NOTICES_URL = 'api/personal-agent/bot-notices';
+    const HANDOFF_ANSWER_URL = 'api/personal-agent/handoffs/answer';
+    const WORK_PANEL_ID = 'personal-agent-work';
+    const HANDOFF_ANSWER_MAX = 4000;
+    const HANDOFF_STATUSES = ['queued', 'working', 'needs_you', 'done', 'failed'];
     /** Image types the group composer accepts. */
     const GROUP_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
     /** Most images one group message may carry. */
@@ -154,6 +161,101 @@ window.__ModuleLoader__.load({
       retry: 'Try again',
       'page.title': 'Personal agents',
       'page.description': 'Identities are an extra layer: each has its own name, home, and memory, while project workspaces and sessions keep their original sidebar and controls.',
+      'bot.options': "Bot sidebar options",
+      'bot.sort': "Sort by",
+      'bot.sort.configured': "Configured order",
+      'bot.sort.recent': "Recent conversation",
+      'bot.sort.name': "Name",
+      'bot.unreadOnly': "Unread only",
+      'bot.noUnread': "No unread bots.",
+      'bot.showAll': "Show all",
+      'bot.resetOptions': "Reset options",
+      'bot.settingsTitle': "Bot settings",
+      'bot.settingsFor': "Settings for {name}",
+      'bot.profile': "Profile",
+      'bot.profileHint': "Name, role, and appearance",
+      'bot.persona': "Instructions",
+      'bot.personaHint': "How the Bot works and addresses you",
+      'bot.memoryHint': "{count} saved notes",
+      'bot.chat': "Chat",
+      'bot.unsaved': "There are unsaved changes.",
+      'bot.keep': "Keep editing",
+      'bot.discard': "Discard",
+      'bot.back': "Back",
+      'bot.close': "Close",
+      'bot.memoryConflict': "This memory changed elsewhere. Copy your draft if you need it, then load the latest notes before editing.",
+      'bot.reloadMemory': "Load latest memory",
+      'bot.notRefreshed': "The identity list did not refresh. Reopen settings before trying again.",
+      'bot.unconfirmed': 'The change was not confirmed. Close settings and check the current values before trying again.',
+      'bot.agent': "Agent",
+      'bot.runtimeGroup': "Agent and profile",
+      'bot.identityGroup': "Instructions and memory",
+      'bot.loadingRuntime': "Loading Bot runtime settings…",
+      'bot.runtimeSaved': "Bot settings saved.",
+      'bot.paused': "Paused",
+      'bot.acceptWork': "Accept new Bot tasks",
+      'bot.pauseHint': "When paused, this Bot cannot send or receive new handoffs. Existing tasks and direct chats continue.",
+      'bot.defaultModel': "Default model",
+      'bot.inheritModel': "Use the DSH default",
+      'bot.modelHint': "Used for new Bot conversations. Existing conversations keep their own selection.",
+      'bot.modelUnavailable': "Unavailable: {model}",
+      'bot.emptyCatalog': "No selectable models were returned. Configure a provider in DSH model settings.",
+      'bot.partialCatalog': 'Some model providers could not be reached.',
+      'bot.catalogOffline': 'The model catalog is temporarily unavailable.',
+      'bot.viewTask': 'View task',
+      'bot.effort': "Reasoning effort",
+      'bot.inheritEffort': "Use the model default",
+      'bot.effortHint': "No explicit effort options for this choice.",
+      'bot.notifications': "Notifications",
+      'bot.taskNotifications': "Task notifications",
+      'bot.enabledCount': "{count} enabled",
+      'bot.noticeHint': "In-app notices while DSH is open. This is separate from system push notifications.",
+      'bot.notice.needsYou': "Needs you",
+      'bot.notice.needsYou.hint': "The Bot sent a question for you to answer.",
+      'bot.notice.done': "Task completed",
+      'bot.notice.done.hint': "The Bot submitted the task result.",
+      'bot.notice.failed': "Task failed",
+      'bot.notice.failed.hint': "A Bot task could not continue or its delivery failed.",
+      'work.title': 'Work',
+      'work.description': 'Track work handed between identities and answer questions that need you.',
+      'work.filters': 'Filter work',
+      'work.identity': 'Identity',
+      'work.allIdentities': 'All identities',
+      'work.all': 'All work',
+      'work.incoming': 'Incoming',
+      'work.outgoing': 'Outgoing',
+      'work.pickIdentity': 'Choose an identity to filter incoming or outgoing work.',
+      'work.refresh': 'Refresh',
+      'work.loading': 'Loading work…',
+      'work.empty': 'No work matches this view.',
+      'work.getStarted': 'No work yet. Open a private identity chat, enable delegation in the model menu, then ask that identity to hand a task to another one.',
+      'work.loadFailed': 'Could not load work: {message}',
+      'work.invalidResponse': 'Unexpected response from the host.',
+      'work.route': 'From {from} to {to}',
+      'work.updated': 'Updated {time}',
+      'work.details': 'Task details',
+      'work.instructions': 'Instructions',
+      'work.result': 'Result',
+      'work.error': 'Error',
+      'work.deliveryError': 'Could not notify the original chat',
+      'work.question': 'Question for you',
+      'work.questionUnavailable': 'This question cannot be answered here. Refresh the work list.',
+      'work.answerLimit': 'Answer is too long (maximum {max} characters).',
+      'work.answer': 'Your answer',
+      'work.sendAnswer': 'Send answer',
+      'work.sendingAnswer': 'Sending…',
+      'work.answerSent': 'Answer sent.',
+      'work.answerFailed': 'Could not send answer: {message}',
+      'work.openSender': 'Open sender chat',
+      'work.openRecipient': 'Open recipient chat',
+      'work.openFailed': 'Could not open chat: {message}',
+      'work.navigationUnavailable': 'Chat navigation is unavailable.',
+      'work.status.queued': 'Queued',
+      'work.status.working': 'Working',
+      'work.status.needs_you': 'Needs you',
+      'work.status.done': 'Done',
+      'work.status.failed': 'Failed',
+      'work.status.unknown': 'Unknown status',
       'identities.title': 'Identities',
       'identities.manage': 'Manage identities',
       'identities.add': 'New identity',
@@ -236,7 +338,8 @@ window.__ModuleLoader__.load({
       'progress.running': 'In progress…',
       'progress.idle': 'No active task',
       'progress.other': '+{count} other sessions',
-      'delegation.label': 'Allow subagents',
+      'delegation.label': 'Allow subagents and Bot handoffs',
+      'delegation.saveFailed': 'Could not save delegation permission.',
       'progress.tool': 'Using {tool}',
       'progress.stalled': 'Nothing new for 2 minutes — it may be stuck',
       'progress.stalledTool': 'No activity for 2 minutes — stuck on {tool}',
@@ -303,6 +406,101 @@ window.__ModuleLoader__.load({
       retry: '重试',
       'page.title': '个人智能体',
       'page.description': '身份是一层额外入口：每个身份有自己的名字、主页和记忆；项目工作区与会话保持原来的侧栏和操作。',
+      'bot.options': "Bot 侧栏选项",
+      'bot.sort': "排序方式",
+      'bot.sort.configured': "配置顺序",
+      'bot.sort.recent': "最近会话",
+      'bot.sort.name': "名称",
+      'bot.unreadOnly': "只看未读",
+      'bot.noUnread': "没有未读的 Bot。",
+      'bot.showAll': "显示全部",
+      'bot.resetOptions': "恢复默认选项",
+      'bot.settingsTitle': "Bot 设置",
+      'bot.settingsFor': "{name} 的设置",
+      'bot.profile': "基本资料",
+      'bot.profileHint': "名称、职责与外观",
+      'bot.persona': "角色指令",
+      'bot.personaHint': "Bot 的工作方式，以及如何称呼你",
+      'bot.memoryHint': "已保存 {count} 条笔记",
+      'bot.chat': "聊天",
+      'bot.unsaved': "还有未保存的修改。",
+      'bot.keep': "继续编辑",
+      'bot.discard': "放弃修改",
+      'bot.back': "返回",
+      'bot.close': "关闭",
+      'bot.memoryConflict': "记忆在别处更新了。请先复制要保留的草稿，再加载最新记忆。",
+      'bot.reloadMemory': "加载最新记忆",
+      'bot.notRefreshed': "身份列表还没刷新。请重新打开设置后再确认。",
+      'bot.unconfirmed': '尚未确认保存结果。请关闭设置，核对当前状态后再重试。',
+      'bot.agent': "智能体",
+      'bot.runtimeGroup': "智能体与资料",
+      'bot.identityGroup': "角色与记忆",
+      'bot.loadingRuntime': "正在载入 Bot 运行设置…",
+      'bot.runtimeSaved': "Bot 运行设置已保存。",
+      'bot.paused': "已暂停",
+      'bot.acceptWork': "接收新任务",
+      'bot.pauseHint': "暂停后不能发起或接收新的 Bot 交接。不停止已接收的任务，也不影响直接聊天。",
+      'bot.defaultModel': "默认模型",
+      'bot.inheritModel': "跟随 DSH 默认",
+      'bot.modelHint': "用于新的 Bot 会话，已有会话保留原来的模型设置。",
+      'bot.modelUnavailable': "当前不可用：{model}",
+      'bot.emptyCatalog': "未读取到可选模型。可以先到 DSH 模型设置配置提供商。",
+      'bot.partialCatalog': '部分模型提供商暂时无法访问。',
+      'bot.catalogOffline': '模型目录暂时不可用。',
+      'bot.viewTask': '查看任务',
+      'bot.effort': "推理强度",
+      'bot.inheritEffort': "跟随模型默认",
+      'bot.effortHint': "当前选项没有可单独设置的推理等级。",
+      'bot.notifications': "通知",
+      'bot.taskNotifications': "任务通知",
+      'bot.enabledCount': "已开启 {count} 项",
+      'bot.noticeHint': "DSH 页面内提示，页面关闭后不会推送；不影响全局系统通知。",
+      'bot.notice.needsYou': "需要你",
+      'bot.notice.needsYou.hint': "Bot 提出需要你回答的问题。",
+      'bot.notice.done': "任务完成",
+      'bot.notice.done.hint': "Bot 交付了任务结果。",
+      'bot.notice.failed': "任务失败",
+      'bot.notice.failed.hint': "Bot 任务未能继续，或无法交给执行会话。",
+      'work.title': '工作',
+      'work.description': '跟踪身份之间交接的任务，并回答需要你决定的问题。',
+      'work.filters': '筛选工作',
+      'work.identity': '身份',
+      'work.allIdentities': '所有身份',
+      'work.all': '全部工作',
+      'work.incoming': '收到的',
+      'work.outgoing': '发出的',
+      'work.pickIdentity': '先选择一个身份，再筛选收到或发出的工作。',
+      'work.refresh': '刷新',
+      'work.loading': '正在读取工作…',
+      'work.empty': '没有符合筛选条件的工作。',
+      'work.getStarted': '还没有工作。打开一个身份的私聊，在模型菜单开启「允许子代理与 Bot 交接」，再请该身份把任务交给另一个身份。',
+      'work.loadFailed': '无法读取工作：{message}',
+      'work.invalidResponse': '宿主返回了无法识别的响应。',
+      'work.route': '从 {from} 交给 {to}',
+      'work.updated': '更新于 {time}',
+      'work.details': '任务详情',
+      'work.instructions': '任务说明',
+      'work.result': '结果',
+      'work.error': '错误',
+      'work.deliveryError': '未能通知原会话',
+      'work.question': '需要你回答的问题',
+      'work.questionUnavailable': '暂时无法在此回答，请刷新工作列表。',
+      'work.answerLimit': '回答过长（最多 {max} 个字符）。',
+      'work.answer': '你的回答',
+      'work.sendAnswer': '发送回答',
+      'work.sendingAnswer': '正在发送…',
+      'work.answerSent': '已发送回答。',
+      'work.answerFailed': '无法发送回答：{message}',
+      'work.openSender': '打开发起方会话',
+      'work.openRecipient': '打开接收方会话',
+      'work.openFailed': '无法打开会话：{message}',
+      'work.navigationUnavailable': '会话导航不可用。',
+      'work.status.queued': '已排队',
+      'work.status.working': '进行中',
+      'work.status.needs_you': '等你决定',
+      'work.status.done': '已完成',
+      'work.status.failed': '失败',
+      'work.status.unknown': '未知状态',
       'identities.title': '身份',
       'identities.manage': '管理身份',
       'identities.add': '新建身份',
@@ -385,7 +583,8 @@ window.__ModuleLoader__.load({
       'progress.running': '进行中…',
       'progress.idle': '暂无进行中的任务',
       'progress.other': '另外 {count} 个会话',
-      'delegation.label': '允许开子代理',
+      'delegation.label': '允许子代理与 Bot 交接',
+      'delegation.saveFailed': '未能保存委派权限。',
       'progress.tool': '正在使用 {tool}',
       'progress.stalled': '两分钟没有新动静了，可能卡住了',
       'progress.stalledTool': '两分钟没有新动静了 —— 停在 {tool}',
@@ -450,6 +649,26 @@ window.__ModuleLoader__.load({
 .pagent-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0;flex-wrap:wrap}
 .pagent-page-title{margin:0;font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.01em}
 .pagent-page-desc{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;max-width:60em}
+.pagent-work{max-width:760px}
+.pagent-work-actions,.pagent-work-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pagent-work-filters{align-items:flex-end;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pagent-work-filter{min-width:148px;max-width:100%}
+.pagent-work-actions .pagent-button[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
+.pagent-work-task{padding:14px 16px}
+.pagent-work-task-title{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.pagent-work-meta{margin:3px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;overflow-wrap:anywhere}
+.pagent-work-status{flex:none;border-radius:999px;padding:2px 9px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}
+.pagent-work-status[data-status="needs_you"],.pagent-work-status[data-status="working"]{color:var(--dsw-alias-brand-primary)}
+.pagent-work-status[data-status="failed"]{color:var(--dsw-alias-state-error-primary)}
+.pagent-work-status[data-status="done"]{color:var(--dsw-alias-state-success-primary)}
+.pagent-work-details>summary{width:fit-content;cursor:pointer;color:var(--dsw-alias-label-secondary)}
+.pagent-work-details>summary:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.pagent-work-copy{margin-top:8px}
+.pagent-work-copy>h4{margin:0;font:inherit;font-weight:600}
+.pagent-work-copy>p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.pagent-work-reply{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}
+.pagent-work-reply>.pagent-field{width:100%}
+.pagent-work-empty{margin:0;padding:12px 0;color:var(--dsw-alias-label-secondary)}
 .pagent-manager{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start}
 .pagent-card{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:14px 15px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
 .pagent-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
@@ -829,6 +1048,75 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
 .pagent-header-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 @media (max-width:820px){.pagent-manager{grid-template-columns:minmax(0,1fr)}.pagent-page{padding:20px 16px 40px}.pagent-help-grid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.pagent-sk{animation:none}}
+/* Bot sidebar and settings: native top layer, independent of sidebar scrolling. */
+.pagent-identity-row-wrap .pagent-identity-row{padding-right:56px}
+.pagent-identity-row-wrap .pagent-identity-history{right:28px}
+.pagent-identity-settings,.pagent-settings-icon{appearance:none;display:grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.pagent-identity-settings{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:23px;height:23px;color:var(--dsw-alias-label-tertiary);transition:color .12s ease,background-color .12s ease}
+.pagent-identity-settings:hover,.pagent-settings-icon:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.pagent-identity-settings:focus-visible,.pagent-settings-icon:focus-visible,.pagent-settings-row:focus-visible,.pagent-bot-popover select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.pagent-settings-icon:disabled{opacity:.45;cursor:default}
+.pagent-identity-group[data-filtered]{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
+.pagent-bot-filter-empty{display:grid;justify-items:start;gap:3px;padding-inline:6px}
+.pagent-bot-popover{display:none;position:fixed;inset:auto;box-sizing:border-box;margin:0;padding:12px;max-height:calc(100dvh - 16px);overflow:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}
+.pagent-bot-popover:popover-open{display:grid;gap:11px;animation:pagent-settings-in .12s ease-out}
+.pagent-bot-filter-row{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:24px}
+.pagent-bot-filter-row input{accent-color:var(--dsw-alias-brand-primary)}
+.pagent-settings-dialog{box-sizing:border-box;width:min(542px,calc(100vw - 32px));max-width:none;max-height:none;padding:0;overflow:hidden;margin:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}
+.pagent-settings-dialog[open]{animation:pagent-settings-in .18s cubic-bezier(.2,.8,.2,1) both}
+.pagent-settings-dialog::backdrop{background:var(--dsw-alias-bg-mask-1);animation:pagent-settings-fade .18s ease-out both}
+.pagent-settings-dialog[data-closing]{animation:pagent-settings-out .15s ease-in both;pointer-events:none}
+.pagent-settings-dialog[data-closing]::backdrop{animation:pagent-settings-fade .15s ease-in reverse both}
+.pagent-settings-frame{display:flex;flex-direction:column;height:min(556px,calc(100vh - 32px));height:min(556px,calc(100dvh - 32px));min-height:0}
+.pagent-settings-head,.pagent-settings-foot{display:flex;align-items:center;flex:none;gap:10px;padding:12px 18px}
+.pagent-settings-head{border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pagent-settings-heading{min-width:0;flex:1;display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.pagent-settings-heading h2,.pagent-settings-screen h3{margin:0;font-size:15px;font-weight:650;line-height:1.45}
+.pagent-settings-heading span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary);font-size:12px}
+.pagent-settings-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:18px}
+.pagent-settings-screen{display:grid;gap:14px;animation:pagent-settings-next .16s ease-out both}
+.pagent-settings-screen[data-direction="back"]{--pagent-slide:-7px}
+.pagent-settings-screen h3:focus{outline:none}
+.pagent-settings-hero{display:flex;align-items:center;gap:12px;min-width:0;min-height:54px}
+.pagent-settings-hero strong{color:var(--dsw-alias-label-primary);font-size:16px;font-weight:650;overflow-wrap:anywhere}
+.pagent-settings-hero p{margin:3px 0 0;color:var(--dsw-alias-label-secondary);font-size:13px}
+.pagent-settings-rows{display:grid;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;overflow:hidden}
+.pagent-settings-row{appearance:none;display:grid;grid-template-columns:20px minmax(0,1fr) 16px;align-items:center;gap:11px;min-height:58px;padding:8px 12px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);text-align:left;font:inherit;cursor:pointer;transition:background-color .12s ease}
+.pagent-settings-row + .pagent-settings-row{border-top:1px solid var(--dsw-alias-border-l1)}
+.pagent-settings-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.pagent-settings-row-copy{min-width:0;display:grid;gap:3px}
+.pagent-settings-row-copy strong{color:var(--dsw-alias-label-primary);font-size:13px;overflow-wrap:anywhere}
+.pagent-settings-row-copy small{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.pagent-settings-danger .pagent-settings-row-copy strong{color:var(--dsw-alias-state-error-primary)}
+.pagent-settings-group{display:grid;gap:6px}.pagent-settings-group h3{font-size:12px;color:var(--dsw-alias-label-secondary);font-weight:600;padding-inline:2px}
+.pagent-runtime-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 12px;min-height:44px}
+.pagent-runtime-switch-wrap + .pagent-runtime-switch-wrap{border-top:1px solid var(--dsw-alias-border-l1)}
+.pagent-runtime-switch{display:flex;align-items:center;flex:none;box-sizing:border-box;width:36px;height:22px;padding:3px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);cursor:pointer}
+.pagent-runtime-switch>span{width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-label-secondary);transition:transform .14s ease}
+.pagent-runtime-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.pagent-runtime-switch[aria-checked="true"]>span{transform:translateX(14px);background:var(--dsw-alias-bg-layer-1)}
+.pagent-runtime-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.pagent-runtime-switch:disabled{opacity:.5;cursor:default}
+.pagent-bot-paused{flex:none;font-size:10px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:4px;padding:0 3px}
+.pagent-task-notices{position:absolute;right:18px;bottom:18px;display:grid;gap:8px;width:min(360px,calc(100% - 36px));z-index:5;pointer-events:none}
+.pagent-task-notice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:10px 11px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);pointer-events:auto;animation:pagent-settings-in .16s ease-out}
+.pagent-notice-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pagent-runtime-warning{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.pagent-work-task:focus{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+@media (max-width:560px){.pagent-task-notices{right:12px;bottom:calc(106px + env(safe-area-inset-bottom,0px));width:calc(100% - 24px)}}
+@media (prefers-reduced-motion:reduce){.pagent-runtime-switch>span{transition:none}.pagent-task-notice{animation:none}}
+.pagent-settings-foot{border-top:1px solid var(--dsw-alias-border-l1);justify-content:flex-end;flex-wrap:wrap}
+.pagent-settings-foot>p,.pagent-settings-foot>span{flex:1 1 145px;min-width:0;margin:0;font-size:12px;overflow-wrap:anywhere}
+.pagent-bot-manager-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px}
+@keyframes pagent-settings-in{from{opacity:0;transform:translateY(7px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes pagent-settings-out{to{opacity:0;transform:translateY(5px) scale(.985)}}
+@keyframes pagent-settings-fade{from{opacity:0}to{opacity:1}}
+@keyframes pagent-settings-next{from{opacity:0;transform:translateX(var(--pagent-slide,7px))}to{opacity:1;transform:translateX(0)}}
+[class*="_collapsed"] .pagent-identity-row-wrap .pagent-identity-row{padding-right:0}
+[class*="_collapsed"] .pagent-identity-settings{display:none}
+[class*="_collapsed"] .pagent-identity-head-actions{max-width:37px;flex-wrap:wrap;justify-content:center}
+@media (pointer:coarse){.pagent-identity-row-wrap .pagent-identity-row{min-height:44px;padding-right:92px}.pagent-identity-row-wrap .pagent-identity-history{right:46px;width:40px;height:40px;opacity:1}.pagent-identity-settings{width:40px;height:40px}[class*="_collapsed"] .pagent-identity-row-wrap .pagent-identity-row{padding-right:0}}
+@media (max-width:520px){.pagent-settings-dialog{width:calc(100vw - 16px)}.pagent-settings-head,.pagent-settings-foot{padding-inline:12px}.pagent-settings-scroll{padding:12px}.pagent-bot-manager-row{grid-template-columns:auto minmax(0,1fr);}.pagent-bot-manager-row .pagent-button{justify-self:stretch}}
+@media (prefers-reduced-motion:reduce){.pagent-bot-popover:popover-open,.pagent-settings-dialog[open],.pagent-settings-dialog::backdrop,.pagent-settings-screen{animation:none}.pagent-settings-row,.pagent-identity-settings{transition:none}}
 `;
 
     /**
@@ -935,6 +1223,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       let loading = null;
       let activeId = null;
       let activeGroupId = null;
+      let workTarget = null;
       try {
         activeId = window.localStorage.getItem('pagent-active-identity');
         activeGroupId = window.localStorage.getItem('pagent-active-group');
@@ -952,7 +1241,11 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         for (const listener of [...listeners]) listener();
       };
       return {
-        snapshot: () => ({ state, error, activeId, activeGroupId }),
+        snapshot: () => ({ state, error, activeId, activeGroupId, workTarget }),
+        focusWork(id) {
+          workTarget = id;
+          emit();
+        },
         subscribe(listener) {
           listeners.add(listener);
           return () => {
@@ -963,7 +1256,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           if (loading !== null && !force) return loading;
           const run = (async () => {
             try {
-              const result = await requestJson(STATE_URL);
+              const result = await requestJson(STATE_URL, { signal: AbortSignal.timeout(4500) });
               if (!result.ok || result.data === null) {
                 throw new Error(result.data?.message ?? `HTTP ${result.status}`);
               }
@@ -1196,6 +1489,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
      *   archived, subagent, or blank Sessions are available.
      */
     function realSessionFor(ctx, workspaceId, fallback) {
+      if (isWorkSession(fallback)) fallback = null;
       if (typeof workspaceId !== 'string') return fallback;
       const list = ctx.get('sessions')?.list.getSnapshot();
       const workspaceSnapshot = ctx.get('workspaces')?.list.getSnapshot();
@@ -1209,6 +1503,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       const rejected = (id) =>
         groupSessions.has(id) ||
         archived.has(id) ||
+        isWorkSession(id) ||
         list.byId[id]?.origin === 'subagent' ||
         list.byId[id]?.parentSessionId !== undefined;
       const identity = store.snapshot().state?.identities?.find((item) => item.home.workspaceId === workspaceId);
@@ -1235,7 +1530,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       store.setActive(identityId);
       store.setActiveGroup(null);
       const sessionId = typeof result.data.sessionId === 'string' && result.data.sessionId !== ''
-        ? result.data.preferFresh === true
+        ? result.data.preferFresh === true && !isWorkSession(result.data.sessionId)
           ? result.data.sessionId
           : realSessionFor(ctx, result.data.workspaceId, result.data.sessionId)
         : null;
@@ -1283,10 +1578,10 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
      * @param identityId - identity id to wait for.
      * @returns when it appeared, or after the last attempt.
      */
-    async function awaitIdentity(identityId) {
+    async function awaitIdentity(identityId, matches = () => true) {
       for (let attempt = 0; attempt < 12; attempt += 1) {
         await store.load(true);
-        if (store.snapshot().state?.identities.some((identity) => identity.id === identityId)) return;
+        if (store.snapshot().state?.identities.some((identity) => identity.id === identityId && matches(identity))) return;
         await new Promise((resolve) => setTimeout(resolve, 220));
       }
     }
@@ -1339,6 +1634,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
               session !== undefined &&
               session.blank !== true &&
               !groupIds.has(session.id) &&
+              !isWorkSession(session.id) &&
               !archived.has(session.id) &&
               session.id !== conversationFocus.sessionId,
           )
@@ -2311,639 +2607,880 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       };
     }
 
-    /**
-     * Build the identity manager page.
-     * @param ctx - client plugin context.
-     * @returns the page component.
-     */
+    const handoffText = (value) => typeof value === 'string' ? value : '';
+    const isWorkSession = (id) => typeof id === 'string' && /^session-handoff-[0-9a-f-]{36}$/.test(id);
+    const isHandoffTask = (task) => handoffText(task?.id) !== '';
+
+    /** Incoming and outgoing are relative to an identity, not the browser viewer. */
+    function visibleHandoffs(tasks, identityId, filter) {
+      return tasks.filter((task) => {
+        if (filter === 'incoming') return identityId !== '' && task.toIdentityId === identityId;
+        if (filter === 'outgoing') return identityId !== '' && task.fromIdentityId === identityId;
+        return (identityId === '' || task.toIdentityId === identityId || task.fromIdentityId === identityId) &&
+          (filter !== 'needs_you' || task.status === 'needs_you');
+      }).sort((left, right) =>
+        Number(right.status === 'needs_you') - Number(left.status === 'needs_you') ||
+        (Date.parse(handoffText(right.updatedAt)) || 0) - (Date.parse(handoffText(left.updatedAt)) || 0),
+      );
+    }
+
+    /** The Host decides whether the question is still current; it never accepts a caller Session. */
+    function handoffAnswerBody(task, draft) {
+      const answer = handoffText(draft).trim();
+      if (task?.status !== 'needs_you' || !isHandoffTask(task) || handoffText(task.questionId) === '' ||
+          answer === '' || answer.length > HANDOFF_ANSWER_MAX) return null;
+      return { id: task.id, questionId: task.questionId, answer };
+    }
+
+    function handoffCopy(label, value) {
+      const text = handoffText(value);
+      return text === '' ? null : h('div', { className: 'pagent-work-copy' }, h('h4', null, label), h('p', null, text));
+    }
+
+    function HandoffReply({ task, tr, busy, sending, onAnswer }) {
+      const [draft, setDraft] = React.useState('');
+      const [failure, setFailure] = React.useState(null);
+      if (handoffText(task.questionId) === '') {
+        return h('p', { className: 'pagent-work-meta' }, tr('work.questionUnavailable'));
+      }
+      const tooLong = draft.trim().length > HANDOFF_ANSWER_MAX;
+      return h('form', {
+        className: 'pagent-work-reply',
+        onSubmit: async (event) => {
+          event.preventDefault();
+          const payload = handoffAnswerBody(task, draft);
+          if (busy || payload === null) return;
+          setFailure(null);
+          try {
+            await onAnswer(payload);
+          } catch (error) {
+            setFailure(messageOf(error));
+          }
+        },
+      },
+      h('label', { className: 'pagent-field' },
+        h('span', { className: 'pagent-label' }, tr('work.answer')),
+        h('textarea', {
+          className: 'pagent-textarea', rows: 2, value: draft, disabled: sending,
+          'aria-invalid': tooLong || undefined,
+          onChange: (event) => setDraft(event.target.value),
+        }),
+      ),
+      tooLong ? h('p', { className: 'pagent-message', 'data-tone': 'error', role: 'status' }, tr('work.answerLimit', { max: HANDOFF_ANSWER_MAX })) : null,
+      failure === null ? null : h('p', { className: 'pagent-message', 'data-tone': 'error', role: 'alert' }, tr('work.answerFailed', { message: failure })),
+      h('button', { type: 'submit', className: 'pagent-button pagent-button-primary', disabled: busy || draft.trim() === '' || tooLong },
+        sending ? tr('work.sendingAnswer') : tr('work.sendAnswer')));
+    }
+
+    function HandoffCard({ task, tr, busy, sending, openChat, onAnswer }) {
+      const status = HANDOFF_STATUSES.includes(task.status) ? task.status : 'unknown';
+      const from = handoffText(task.fromName) || handoffText(task.fromIdentityId);
+      const to = handoffText(task.toName) || handoffText(task.toIdentityId);
+      const updated = handoffText(task.updatedAt);
+      const at = new Date(updated);
+      const canOpenFrom = handoffText(task.fromSessionId) !== '';
+      const canOpenTo = handoffText(task.toSessionId) !== '';
+      return h('li', { className: 'pagent-card pagent-work-task', tabIndex: -1, 'data-bot-task': task.id },
+        h('div', { className: 'pagent-card-head' },
+          h('div', { className: 'pagent-card-copy' },
+            h('h3', { className: 'pagent-work-task-title' }, handoffText(task.title)),
+            h('p', { className: 'pagent-work-meta' }, tr('work.route', { from, to })),
+            Number.isNaN(at.getTime()) ? null : h('time', { className: 'pagent-work-meta', dateTime: updated },
+              tr('work.updated', { time: at.toLocaleString() })),
+          ),
+          h('span', { className: 'pagent-work-status', 'data-status': status }, tr(`work.status.${status}`)),
+        ),
+        h('details', { className: 'pagent-work-details' },
+          h('summary', null, tr('work.details')),
+          handoffCopy(tr('work.instructions'), task.instructions),
+          handoffCopy(tr('work.result'), task.result),
+          handoffCopy(tr('work.error'), task.error),
+        ),
+        handoffCopy(tr('work.deliveryError'), task.deliveryError),
+        status === 'needs_you' ? handoffCopy(tr('work.question'), task.question) : null,
+        status === 'needs_you' ? h(HandoffReply, { key: handoffText(task.questionId), task, tr, busy, sending, onAnswer }) : null,
+        canOpenFrom || canOpenTo ? h('div', { className: 'pagent-work-actions' },
+          canOpenFrom ? h('button', { type: 'button', className: 'pagent-button', onClick: () => openChat(task.fromSessionId) }, tr('work.openSender')) : null,
+          canOpenTo ? h('button', { type: 'button', className: 'pagent-button', onClick: () => openChat(task.toSessionId) }, tr('work.openRecipient')) : null,
+        ) : null,
+      );
+    }
+
+    function collectBotNotices(known, items) {
+      const added = [];
+      for (const item of items) {
+        if (typeof item?.id !== 'string' || !BOT_NOTICE_TYPES.includes(item.kind) || typeof item.taskId !== 'string' ||
+            typeof item.title !== 'string' || typeof item.botName !== 'string' || known.has(item.id)) continue;
+        known.add(item.id);
+        added.push(item);
+      }
+      while (known.size > 256) known.delete(known.values().next().value);
+      return added;
+    }
+
+    function BotTaskNotices(props) {
+      const { ctx } = props;
+      const tr = translatorOf(props);
+      const [notices, setNotices] = React.useState([]);
+      React.useEffect(() => {
+        const lifetime = new AbortController();
+        const known = new Set();
+        const mountedAt = Date.now();
+        let seeded = false;
+        let reading = false;
+        async function poll() {
+          if (reading || lifetime.signal.aborted || document.visibilityState === 'hidden') return;
+          reading = true;
+          try {
+            const response = await requestJson(BOT_NOTICES_URL, { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(4500)]) });
+            if (lifetime.signal.aborted || !response.ok || response.data?.ok !== true || !Array.isArray(response.data.notices)) return;
+            const added = collectBotNotices(known, response.data.notices);
+            const fresh = seeded ? added : added.filter((notice) => Date.parse(notice.at) >= mountedAt);
+            if (fresh.length) setNotices((current) => [...current, ...fresh].slice(0, 3));
+            seeded = true;
+          } catch { /* A later visible poll catches up without interrupting Chat. */ }
+          finally { reading = false; }
+        }
+        void poll();
+        const timer = setInterval(poll, 6000);
+        document.addEventListener('visibilitychange', poll);
+        return () => {
+          lifetime.abort();
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange', poll);
+        };
+      }, []);
+      const notice = notices[0];
+      const dismiss = () => setNotices((current) => current.slice(1));
+      const heading = notice ? `${notice.botName} · ${tr(`bot.notice.${notice.kind}`)}` : '';
+      return h(React.Fragment, null,
+        h('span', { className: 'pagent-notice-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': true }, notice ? `${heading}: ${notice.title}` : ''),
+        !notice ? null : h('section', { className: 'pagent-task-notices', 'aria-label': tr('bot.taskNotifications') },
+          h('div', { className: 'pagent-task-notice' },
+            h('div', { className: 'pagent-settings-row-copy' }, h('strong', null, heading), h('small', null, notice.title)),
+            h('button', { type: 'button', className: 'pagent-button', onClick: () => { store.focusWork(notice.taskId); ctx.get('layout')?.selectPanel(WORK_PANEL_ID); dismiss(); } }, tr('bot.viewTask')),
+            h('button', { type: 'button', className: 'pagent-settings-icon', 'aria-label': tr('bot.close'), onClick: () => {
+              if (notices.length === 1) document.querySelector('[data-open-bot-work]')?.focus({ preventScroll: true });
+              dismiss();
+            } }, h(BotIcon, { icon: 'close' })),
+          ),
+        ));
+    }
+
+    function makeWorkPage(ctx) {
+      return function WorkPage(props) {
+        const tr = translatorOf(props);
+        const { state, workTarget } = useStoreSnapshot();
+        const list = React.useRef(null);
+        const [tasks, setTasks] = React.useState(null);
+        const [identityId, setIdentityId] = React.useState('');
+        const [filter, setFilter] = React.useState('all');
+        const [loading, setLoading] = React.useState(false);
+        const [answering, setAnswering] = React.useState(null);
+        const [loadError, setLoadError] = React.useState(null);
+        const [openError, setOpenError] = React.useState(null);
+        const [answerError, setAnswerError] = React.useState(null);
+        const [answerSent, setAnswerSent] = React.useState(false);
+        // Keep a refresh from overwriting a submitted answer with an older snapshot.
+        const operation = React.useRef(null);
+        const refresh = React.useCallback(async (silent = false) => {
+          if (operation.current !== null) {
+            if (silent || !operation.current.silent) return;
+            operation.current.abort();
+          }
+          const request = new AbortController();
+          const token = { abort: () => request.abort(), silent };
+          operation.current = token;
+          if (!silent) {
+            setLoading(true);
+            setLoadError(null);
+          }
+          try {
+            const response = await requestJson(HANDOFFS_URL, { signal: request.signal });
+            if (!response.ok || response.data?.ok !== true) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            if (!Array.isArray(response.data.tasks) || !response.data.tasks.every(isHandoffTask)) {
+              if (operation.current === token && !silent) setLoadError({ invalid: true });
+            } else if (operation.current === token) {
+              setTasks(response.data.tasks);
+              setLoadError(null);
+            }
+          } catch (error) {
+            if (operation.current === token && !silent) setLoadError({ message: messageOf(error) });
+          } finally {
+            if (operation.current === token) {
+              operation.current = null;
+              if (!silent) setLoading(false);
+            }
+          }
+        }, []);
+        React.useEffect(() => {
+          void refresh();
+          const timer = setInterval(() => {
+            if (document.visibilityState !== 'hidden') void refresh(true);
+          }, 8000);
+          return () => {
+            clearInterval(timer);
+            operation.current?.abort?.();
+            operation.current = null;
+          };
+        }, [refresh]);
+
+        const onAnswer = async (payload) => {
+          if (operation.current !== null) {
+            if (!operation.current.silent) return;
+            operation.current.abort();
+          }
+          const token = {};
+          operation.current = token;
+          setAnswering(payload.id);
+          setAnswerError(null);
+          setAnswerSent(false);
+          try {
+            const response = await requestJson(HANDOFF_ANSWER_URL, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            if (!response.ok || response.data?.ok !== true) {
+              if (response.data?.code === 'handoff-question-changed') {
+                if (operation.current === token) {
+                  setAnswerError(response.data.message);
+                  queueMicrotask(() => void refresh(true));
+                }
+                return;
+              }
+              throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            }
+            if (response.data.task?.id !== payload.id) throw new Error(tr('work.invalidResponse'));
+            if (operation.current === token) {
+              setTasks((current) => current.map((task) => task.id === payload.id ? response.data.task : task));
+              setAnswerSent(true);
+            }
+          } finally {
+            if (operation.current === token) {
+              operation.current = null;
+              setAnswering(null);
+            }
+          }
+        };
+
+        const openChat = (sessionId) => {
+          const ui = ctx.get('uiWorkspace');
+          if (ui === undefined) {
+            setOpenError(tr('work.navigationUnavailable'));
+            return;
+          }
+          setOpenError(null);
+          try {
+            // Explicit history navigation must not be replaced by /new's auto-follow.
+            conversationFocus.historySessionId = sessionId;
+            ui.openSession(sessionId);
+          } catch (error) {
+            conversationFocus.historySessionId = null;
+            setOpenError(messageOf(error));
+          }
+        };
+
+        const identities = new Map((state?.identities ?? []).map(({ id, name }) => [id, name]));
+        for (const task of tasks ?? []) {
+          for (const [id, name] of [[task.fromIdentityId, task.fromName], [task.toIdentityId, task.toName]]) {
+            if (handoffText(id) !== '' && !identities.has(id)) identities.set(id, handoffText(name) || id);
+          }
+        }
+        const selectedIdentity = identities.has(identityId) ? identityId : '';
+        const needsIdentity = (value) => value === 'incoming' || value === 'outgoing';
+        const selectedFilter = selectedIdentity === '' && needsIdentity(filter) ? 'all' : filter;
+        const visible = visibleHandoffs(tasks ?? [], selectedIdentity, selectedFilter);
+        React.useEffect(() => {
+          if (workTarget === null) return;
+          setIdentityId('');
+          setFilter('all');
+          void refresh();
+        }, [workTarget, refresh]);
+        React.useLayoutEffect(() => {
+          if (workTarget === null || list.current === null) return;
+          const item = [...list.current.children].find((node) => node.dataset.botTask === workTarget);
+          if (item === undefined) return;
+          item.focus({ preventScroll: true });
+          item.scrollIntoView({ block: 'nearest' });
+          store.focusWork(null);
+        }, [workTarget, visible]);
+        const busy = loading || answering !== null;
+        return h('div', { className: 'pagent-page' },
+          h('div', { className: 'pagent-page-inner pagent-work' },
+            h('header', { className: 'pagent-page-head' },
+              h('div', null,
+                h('h1', { className: 'pagent-page-title' }, tr('work.title')),
+                h('p', { className: 'pagent-page-desc' }, tr('work.description')),
+              ),
+              h('div', { className: 'pagent-work-actions' },
+                h('button', { type: 'button', className: 'pagent-button', onClick: () => ctx.get('layout')?.selectPanel(PANEL_ID) }, tr('identities.manage')),
+                h('button', { type: 'button', className: 'pagent-button', disabled: busy, onClick: () => void refresh() }, tr('work.refresh')),
+              ),
+            ),
+            h('section', { className: 'pagent-work-filters', 'aria-label': tr('work.filters') },
+              h('label', { className: 'pagent-field pagent-work-filter' },
+                h('span', { className: 'pagent-label' }, tr('work.identity')),
+                h('select', {
+                  className: 'pagent-input', value: selectedIdentity,
+                  onChange: (event) => {
+                    const id = event.target.value;
+                    setIdentityId(id);
+                    if (id === '' && needsIdentity(filter)) setFilter('all');
+                  },
+                },
+                h('option', { value: '' }, tr('work.allIdentities')),
+                [...identities].map(([id, name]) => h('option', { key: id, value: id }, name))),
+              ),
+              h('div', { className: 'pagent-work-actions' },
+                [['all', 'work.all'], ['incoming', 'work.incoming'], ['outgoing', 'work.outgoing'], ['needs_you', 'work.status.needs_you']].map(([value, label]) => {
+                  const pick = selectedIdentity === '' && needsIdentity(value);
+                  return h('button', {
+                    key: value, type: 'button', className: 'pagent-button', 'aria-pressed': selectedFilter === value,
+                    disabled: pick, title: pick ? tr('work.pickIdentity') : undefined,
+                    onClick: () => setFilter(value),
+                  }, tr(label));
+                }),
+              ),
+            ),
+            loadError === null ? null : h('p', { className: 'pagent-error', role: 'alert' },
+              loadError.invalid ? tr('work.invalidResponse') : tr('work.loadFailed', loadError)),
+            openError === null ? null : h('p', { className: 'pagent-error', role: 'alert' }, tr('work.openFailed', { message: openError })),
+            answerError === null ? null : h('p', { className: 'pagent-error', role: 'alert' }, tr('work.answerFailed', { message: answerError })),
+            answerSent ? h('p', { className: 'pagent-message', 'data-tone': 'ok', role: 'status' }, tr('work.answerSent')) : null,
+            loading ? h('p', { className: 'pagent-work-empty', role: 'status' }, tr('work.loading')) : null,
+            visible.length > 0 ? h('ul', { className: 'pagent-list', ref: list }, visible.map((task) =>
+              h(HandoffCard, { key: task.id, task, tr, busy, sending: answering === task.id, openChat, onAnswer }))) :
+              tasks !== null && !loading ? h('p', { className: 'pagent-work-empty' }, tr(tasks.length === 0 ? 'work.getStarted' : 'work.empty')) : null,
+          ),
+        );
+      };
+    }
+
+    const BOT_SETTING_FIELDS = {
+      profile: ['name', 'role', 'avatar', 'accent'],
+      persona: ['userName', 'persona'],
+    };
+
+    function botSettingsForm(identity) {
+      return Object.fromEntries(Object.entries(NEW_IDENTITY).map(([key, value]) => [key, identity?.[key] ?? value]));
+    }
+
+    function botSettingsPatch(base, draft, section) {
+      return Object.fromEntries((BOT_SETTING_FIELDS[section] ?? []).filter((key) => base[key] !== draft[key]).map((key) => [key, draft[key]]));
+    }
+
+    const BOT_NOTICE_TYPES = ['needsYou', 'done', 'failed'];
+
+    function botModelKey(model) {
+      return model === null || model === undefined ? '' : JSON.stringify([model.provider, model.model]);
+    }
+
+    function runtimeSettingsPatch(base, draft, section) {
+      if (base === null || draft === null) return {};
+      if (section === 'agent') {
+        return {
+          ...(base.paused === draft.paused ? {} : { paused: draft.paused }),
+          ...(botModelKey(base.model) === botModelKey(draft.model) && base.model?.reasoningEffort === draft.model?.reasoningEffort ? {} : { model: draft.model }),
+        };
+      }
+      if (section === 'notifications') {
+        const notifications = Object.fromEntries(BOT_NOTICE_TYPES.filter((kind) => base.notifications[kind] !== draft.notifications[kind])
+          .map((kind) => [kind, draft.notifications[kind]]));
+        return Object.keys(notifications).length === 0 ? {} : { notifications };
+      }
+      return {};
+    }
+
+    function botRuntimeResponse(data) {
+      const settings = data?.settings;
+      if (data?.ok !== true || typeof settings?.paused !== 'boolean' ||
+          !BOT_NOTICE_TYPES.every((kind) => typeof settings.notifications?.[kind] === 'boolean') ||
+          (settings.model !== null && (typeof settings.model?.provider !== 'string' || typeof settings.model?.model !== 'string'))) return null;
+      return settings;
+    }
+
+    async function settingsRequest(url, init) {
+      try { return await requestJson(url, { ...init, signal: AbortSignal.timeout(12000) }); }
+      catch (error) {
+        if (error?.name === 'TimeoutError' || error?.name === 'TypeError') {
+          throw Object.assign(new Error('Settings request was not confirmed.'), { code: 'settings-unconfirmed' });
+        }
+        throw error;
+      }
+    }
+
+    async function writeBotSettings(id, patch) {
+      const response = await settingsRequest(IDENTITY_URL, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...(id === undefined ? {} : { id }), identity: patch }),
+      });
+      if (!response.ok || response.data?.ok !== true || !response.data.identity?.id) {
+        throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+      }
+      return response.data.identity;
+    }
+
+    function BotIcon({ icon, size = 16 }) {
+      const paths = {
+        settings: 'M4 7h16M4 12h16M4 17h16M9 5v4m6 1v4m-6 1v4',
+        more: 'M5 12h.01M12 12h.01M19 12h.01',
+        profile: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
+        agent: 'M10 6V3h4m-9 5h14v11H5zM2 11v5m20-5v5m-13-3h.01m6 0h.01',
+        bell: 'M6 17h12l-2-3v-3a4 4 0 0 0-8 0v3zM10 20h4',
+        persona: 'M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5',
+        memory: 'M4 5h6a3 3 0 0 1 3 3v12a3 3 0 0 0-3-3H4zM20 5h-4a3 3 0 0 0-3 3v12a3 3 0 0 1 3-3h4z',
+        back: 'm15 5-7 7 7 7',
+        next: 'm9 5 7 7-7 7',
+        close: 'm6 6 12 12M18 6 6 18',
+        remove: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5',
+      };
+      return h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+        strokeWidth: icon === 'more' ? 3 : 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: paths[icon] }));
+    }
+
+    const SIDEBAR_OPTIONS_KEY = 'pagent-bot-sidebar-v1';
+    const BOT_SORTS = ['configured', 'recent', 'name'];
+    function botSidebarOptions(raw) {
+      return { sort: BOT_SORTS.includes(raw?.sort) ? raw.sort : 'configured', unread: raw?.unread === true };
+    }
+    function visibleSidebarBots(identities, raw, byId) {
+      const { sort, unread } = botSidebarOptions(raw);
+      const rows = identities.filter((bot) => !unread || bot.unread > 0);
+      const time = (bot) => byId?.[bot.latestSessionId]?.updatedAt ?? 0;
+      if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name));
+      if (sort === 'recent') rows.sort((a, b) => time(b) - time(a));
+      return rows;
+    }
+    function readSidebarOptions() {
+      try { return botSidebarOptions(JSON.parse(window.localStorage.getItem(SIDEBAR_OPTIONS_KEY))); }
+      catch { return botSidebarOptions(); }
+    }
+    function BotSidebarOptions({ options, onChange, tr }) {
+      const trigger = React.useRef(null);
+      const panel = React.useRef(null);
+      const id = React.useId();
+      const [expanded, setExpanded] = React.useState(false);
+      React.useEffect(() => {
+        const node = panel.current;
+        const onToggle = () => {
+          const open = node.matches(':popover-open');
+          setExpanded(open);
+          if (open) node.querySelector('select')?.focus({ preventScroll: true });
+        };
+        node.addEventListener('toggle', onToggle);
+        const dismiss = (event) => {
+          if (typeof node.hidePopover === 'function' && node.matches(':popover-open') && !(event.target instanceof Node && node.contains(event.target))) node.hidePopover();
+        };
+        window.addEventListener('resize', dismiss);
+        document.addEventListener('scroll', dismiss, true);
+        return () => {
+          node.removeEventListener('toggle', onToggle);
+          window.removeEventListener('resize', dismiss);
+          document.removeEventListener('scroll', dismiss, true);
+        };
+      }, []);
+      function positionPopover() {
+        const button = trigger.current;
+        const node = panel.current;
+        if (node.matches(':popover-open')) return;
+        const bounds = button.getBoundingClientRect();
+        const width = Math.min(224, window.innerWidth - 16);
+        const left = Math.max(8, Math.min(window.innerWidth - width - 8, bounds.right - width));
+        node.style.left = `${left}px`;
+        node.style.width = `${width}px`;
+        node.style.top = `${Math.min(bounds.bottom + 6, Math.max(8, window.innerHeight - 218))}px`;
+      }
+      return h(React.Fragment, null,
+        h('button', { ref: trigger, type: 'button', className: 'pagent-identity-group', title: tr('bot.options'), 'aria-label': tr('bot.options'),
+          popoverTarget: id, 'aria-expanded': expanded, 'aria-controls': id, 'data-filtered': options.unread || undefined, onClick: positionPopover }, h(BotIcon, { icon: 'settings', size: 15 })),
+        h('div', { ref: panel, id, popover: 'auto', className: 'pagent-bot-popover', 'aria-label': tr('bot.options'),
+          onKeyDown: (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); panel.current?.hidePopover(); trigger.current?.focus(); } } },
+          h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('bot.sort')),
+            h('select', { className: 'pagent-input', value: options.sort, onChange: (event) => onChange({ sort: event.target.value }) },
+              BOT_SORTS.map((sort) => h('option', { key: sort, value: sort }, tr(`bot.sort.${sort}`))))),
+          h('label', { className: 'pagent-bot-filter-row' }, h('input', { type: 'checkbox', checked: options.unread, onChange: (event) => onChange({ unread: event.target.checked }) }), tr('bot.unreadOnly')),
+          options.unread || options.sort !== 'configured' ? h('button', { type: 'button', className: 'pagent-button', onClick: () => {
+            panel.current?.querySelector('select')?.focus({ preventScroll: true });
+            onChange(botSidebarOptions());
+          } }, tr('bot.resetOptions')) : null,
+        ),
+      );
+    }
+
+    /** Same editor from the sidebar or the manager; never changes the selected conversation. */
+    function BotSettingsDialog({ identity, editable, onClose, tr, trigger }) {
+      const creating = identity === null;
+      const [section, setSection] = React.useState(creating ? 'profile' : 'root');
+      const [base, setBase] = React.useState(() => botSettingsForm(identity));
+      const [draft, setDraft] = React.useState(base);
+      const [memoryBase, setMemoryBase] = React.useState(identity?.memory?.text ?? '');
+      const [memory, setMemory] = React.useState(memoryBase);
+      const [notice, setNotice] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [confirmLeave, setConfirmLeave] = React.useState(null);
+      const [closing, setClosing] = React.useState(false);
+      const [unconfirmed, setUnconfirmed] = React.useState(false);
+      const [runtimeBase, setRuntimeBase] = React.useState(null);
+      const [runtimeDraft, setRuntimeDraft] = React.useState(null);
+      const [runtimeModels, setRuntimeModels] = React.useState([]);
+      const [catalogStatus, setCatalogStatus] = React.useState('loading');
+      const [runtimeLoadError, setRuntimeLoadError] = React.useState(null);
+      const [runtimeReload, reloadRuntime] = React.useReducer((count) => count + 1, 0);
+      const { state } = useStoreSnapshot();
+      const dialog = React.useRef(null);
+      const body = React.useRef(null);
+      const cross = React.useRef(null);
+      const leaveTimer = React.useRef(null);
+      const previousSection = React.useRef(null);
+      const saving = React.useRef(false);
+      const pendingClose = React.useRef(false);
+      const leaveButtons = React.useRef(null);
+      const beforeConfirm = React.useRef(null);
+      const lastEditorFocus = React.useRef(null);
+      const runtimeSection = section === 'agent' || section === 'notifications';
+      const patch = runtimeSection ? runtimeSettingsPatch(runtimeBase, runtimeDraft, section) : botSettingsPatch(base, draft, section);
+      const dirty = section === 'memory' ? memory !== memoryBase : Object.keys(patch).length > 0;
+      const memoryMax = identity?.memory?.maxBytes ?? 6000;
+      const memoryStats = { bytes: utf8Bytes(memory), notes: countNoteLines(memory) };
+      const preview = { ...identity, ...draft };
+      const liveIdentity = identityOf(state, identity?.id);
+      const liveMemory = liveIdentity?.memory;
+      const memoryChanged = section === 'memory' && liveMemory !== undefined && liveMemory.text !== memoryBase;
+      const savedRun = runtimeBase ?? liveIdentity?.botRuntime ?? identity?.botRuntime;
+      const selectedModel = runtimeModels.find((entry) => botModelKey(entry) === botModelKey(runtimeDraft?.model));
+      const savedModel = runtimeModels.find((entry) => botModelKey(entry) === botModelKey(runtimeBase?.model));
+      const title = creating ? tr('identity.newTitle') : tr('bot.settingsTitle');
+      const sectionTitle = tr({ profile: 'bot.profile', persona: 'bot.persona', memory: 'memory.title', agent: 'bot.agent',
+        notifications: 'bot.notifications', remove: 'identity.remove' }[section] ?? 'bot.settingsTitle');
+
+      React.useEffect(() => {
+        if (identity === null) return undefined;
+        const request = new AbortController();
+        setRuntimeLoadError(null);
+        void requestJson(`${BOT_RUNTIME_URL}?identityId=${encodeURIComponent(identity.id)}`, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) })
+          .then((response) => {
+            if (request.signal.aborted) return;
+            const saved = response.ok ? botRuntimeResponse(response.data) : null;
+            if (saved === null) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            setRuntimeBase(saved);
+            setRuntimeDraft(saved);
+            setCatalogStatus(['partial', 'unavailable'].includes(response.data.catalogStatus) ? response.data.catalogStatus : 'ok');
+            const models = Array.isArray(response.data.models) ? response.data.models.filter((entry) => typeof entry?.provider === 'string' && typeof entry?.model === 'string') : [];
+            setRuntimeModels(models);
+          }).catch((failure) => { if (!request.signal.aborted) setRuntimeLoadError(messageOf(failure)); });
+        return () => request.abort();
+      }, [identity?.id, runtimeReload]);
+
+      React.useLayoutEffect(() => {
+        const node = dialog.current;
+        node.showModal();
+        cross.current?.focus({ preventScroll: true });
+        const previous = trigger;
+        const owner = previous?.closest('.pagent-identity-block, .pagent-page-inner');
+        return () => {
+          if (leaveTimer.current !== null) clearTimeout(leaveTimer.current);
+          if (node.open) node.close();
+          const target = previous?.isConnected ? previous : owner?.querySelector('[data-bot-settings-fallback]');
+          target?.focus({ preventScroll: true });
+        };
+      }, []);
+      React.useLayoutEffect(() => {
+        if (body.current === null) return;
+        if (confirmLeave !== null) {
+          leaveButtons.current?.focus({ preventScroll: true });
+          return;
+        }
+        if (previousSection.current === section) return;
+        const old = previousSection.current;
+        previousSection.current = section;
+        body.current.scrollTop = 0;
+        if (section === 'root' && old !== null) {
+          body.current.querySelector(`[data-bot-section="${old}"]`)?.focus({ preventScroll: true });
+        } else if (section !== 'root') {
+          body.current.querySelector(creating ? 'input' : '[data-bot-heading]')?.focus({ preventScroll: true });
+        }
+      }, [section, confirmLeave]);
+
+      function close() {
+        if (pendingClose.current) return;
+        pendingClose.current = true;
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { onClose(); return; }
+        setClosing(true);
+        leaveTimer.current = setTimeout(onClose, 150);
+      }
+      function leave(target) {
+        setConfirmLeave(null);
+        if (target === 'close') { close(); return; }
+        setDraft(base);
+        setMemory(memoryBase);
+        setRuntimeDraft(runtimeBase);
+        setNotice(null);
+        setSection('root');
+      }
+      function resumeEditing() {
+        setConfirmLeave(null);
+        const previous = beforeConfirm.current;
+        (previous?.isConnected ? previous : cross.current)?.focus({ preventScroll: true });
+      }
+      function requestLeave(target) {
+        if (saving.current || pendingClose.current) return;
+        if (unconfirmed) target = 'close';
+        if (confirmLeave !== null) resumeEditing();
+        else if (dirty) {
+          beforeConfirm.current = lastEditorFocus.current?.isConnected ? lastEditorFocus.current : document.activeElement;
+          setConfirmLeave(target);
+        } else leave(target);
+      }
+      function openSection(next) {
+        if (next === 'memory') {
+          const text = identityOf(store.snapshot().state, identity?.id)?.memory?.text ?? memoryBase;
+          setMemoryBase(text);
+          setMemory(text);
+        }
+        setNotice(null);
+        setSection(next);
+      }
+      function edit(key, value) {
+        if (!unconfirmed) setNotice(null);
+        setDraft((current) => ({ ...current, [key]: value }));
+      }
+      function refreshMemory() {
+        setMemoryBase(liveMemory.text);
+        setMemory(liveMemory.text);
+        setNotice(null);
+      }
+      async function submit(event) {
+        event?.preventDefault();
+        if (saving.current || pendingClose.current || confirmLeave !== null || unconfirmed || section === 'root') return;
+        const isMemory = section === 'memory';
+        const removing = section === 'remove';
+        if ((!editable && !isMemory && !runtimeSection) || (isMemory && (!dirty || memoryChanged || memoryStats.bytes > memoryMax)) ||
+            (runtimeSection && (!dirty || runtimeBase === null)) || (!runtimeSection && !isMemory && !removing && (!dirty || !draft.name.trim()))) return;
+        saving.current = true;
+        setBusy(true);
+        setNotice(null);
+        try {
+          if (runtimeSection) {
+            const response = await settingsRequest(BOT_RUNTIME_URL, { method: 'PUT', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ identityId: identity.id, patch }) });
+            const saved = response.ok ? botRuntimeResponse(response.data) : null;
+            if (saved === null) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            setRuntimeBase(saved);
+            setRuntimeDraft(saved);
+            setNotice({ text: tr('bot.runtimeSaved'), tone: 'ok' });
+            void store.load(true);
+          } else if (removing) {
+            let failure = null;
+            try {
+              const response = await settingsRequest(REMOVE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: identity.id }) });
+              if (!response.ok || response.data?.ok !== true) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            } catch (error) { failure = error; }
+            const removed = await awaitRemovedIdentity(identity.id);
+            if (!removed && failure !== null) throw failure;
+            if (!removed) throw new Error(tr('bot.notRefreshed'));
+            close();
+          } else if (isMemory) {
+            const response = await settingsRequest(MEMORY_URL, { method: 'PUT', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ identityId: identity.id, expectedText: memoryBase, text: memory }) });
+            if (response.status === 409 && response.data?.code === 'memory-conflict' && typeof response.data.current?.text === 'string') {
+              store.patchMemory(identity.id, response.data.current);
+              return;
+            }
+            if (!response.ok || response.data?.ok !== true) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            const { text, bytes, notes } = response.data;
+            setMemoryBase(text);
+            setMemory(text);
+            store.patchMemory(identity.id, { text, bytes, notes });
+            setNotice({ text: tr('memory.saved'), tone: 'ok' });
+          } else {
+            const saved = await writeBotSettings(creating ? undefined : identity.id, creating ? draft : patch);
+            const values = botSettingsForm(saved);
+            setBase(values);
+            setDraft(values);
+            if (creating) close();
+            else setNotice({ text: tr('identity.saved'), tone: 'ok' });
+            // The config edit can remount the Host row; let the sidebar catch up without blocking the sheet.
+            void awaitIdentity(saved.id, (entry) => Object.keys(creating ? values : patch).every((key) => entry[key] === values[key]));
+          }
+        } catch (error) {
+          const uncertain = error?.code === 'settings-unconfirmed';
+          if (uncertain) { setUnconfirmed(true); void store.load(true); }
+          const key = uncertain ? 'bot.unconfirmed' : removing ? 'identity.removeFailed' : isMemory ? 'memory.saveFailed' : creating ? 'identity.createFailed' : 'identity.saveFailed';
+          setNotice({ text: tr(key, { message: messageOf(error) }), tone: 'error' });
+        } finally {
+          saving.current = false;
+          setBusy(false);
+        }
+      }
+      const field = (key, maxLength, multiline = false) => h('label', { className: 'pagent-field' },
+        h('span', { className: 'pagent-label' }, tr(`identity.${key}`)),
+        h(multiline ? 'textarea' : 'input', { className: multiline ? 'pagent-textarea' : 'pagent-input', value: draft[key], maxLength,
+          rows: multiline ? 6 : undefined, disabled: !editable || busy, required: key === 'name', onChange: (event) => edit(key, event.target.value) }),
+        h('span', { className: 'pagent-hint' }, tr(`identity.${key}Hint`)));
+      const row = (next, label, detail, icon) => h('button', { type: 'button', className: 'pagent-settings-row', 'data-bot-section': next, onClick: () => openSection(next) },
+        h(BotIcon, { icon }), h('span', { className: 'pagent-settings-row-copy' }, h('strong', null, label), h('small', null, detail)), h(BotIcon, { icon: 'next', size: 14 }));
+      const setRun = (change) => {
+        if (!unconfirmed) setNotice(null);
+        setRuntimeDraft((current) => change(current));
+      };
+      const switchRow = (label, detail, enabled, onToggle) => h('div', { className: 'pagent-runtime-row' },
+        h('span', { className: 'pagent-settings-row-copy' }, h('strong', null, label), h('small', null, detail)),
+        h('button', { type: 'button', role: 'switch', 'aria-checked': enabled, 'aria-label': label,
+          className: 'pagent-runtime-switch', disabled: busy || unconfirmed, onClick: onToggle }, h('span', { 'aria-hidden': true })));
+      const notificationCount = BOT_NOTICE_TYPES.filter((kind) => savedRun?.notifications?.[kind] === true).length;
+      const agentSummary = savedRun?.paused ? tr('bot.paused') : (savedModel?.label ?? savedRun?.model?.model ?? tr('bot.inheritModel'));
+      let content;
+      if (section === 'root') content = h(React.Fragment, null,
+        h('div', { className: 'pagent-settings-hero' }, h(Avatar, { identity: preview, size: 42 }),
+          h('div', null, h('strong', null, preview.name), h('p', null, preview.role || tr('bot.profileHint')))),
+        h('section', { className: 'pagent-settings-group' }, h('h3', null, tr('bot.runtimeGroup')),
+          h('div', { className: 'pagent-settings-rows' },
+            row('agent', tr('bot.agent'), agentSummary, 'agent'),
+            row('profile', tr('bot.profile'), tr('bot.profileHint'), 'profile'),
+          )),
+        h('section', { className: 'pagent-settings-group' }, h('h3', null, tr('bot.identityGroup')),
+          h('div', { className: 'pagent-settings-rows' },
+            row('persona', tr('bot.persona'), tr('bot.personaHint'), 'persona'),
+            row('memory', tr('memory.title'), tr('bot.memoryHint', { count: liveMemory?.notes ?? countNoteLines(memoryBase) }), 'memory'),
+          )),
+        h('section', { className: 'pagent-settings-group' }, h('h3', null, tr('bot.notifications')),
+          h('div', { className: 'pagent-settings-rows' }, row('notifications', tr('bot.taskNotifications'), savedRun ? tr('bot.enabledCount', { count: notificationCount }) : tr('bot.noticeHint'), 'bell'))),
+        editable ? h('div', { className: 'pagent-settings-rows pagent-settings-danger' }, row('remove', tr('identity.remove'), tr('identity.removeNote'), 'remove')) : null,
+      );
+      else if (section === 'profile') content = h(React.Fragment, null,
+        h('div', { className: 'pagent-settings-hero' }, h(Avatar, { identity: preview, size: 42 }), h('strong', null, preview.name || tr('identity.newTitle'))),
+        field('name', 64), field('role', 160), field('avatar', 16),
+        h('div', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('identity.accent')),
+          h('div', { className: 'pagent-swatches' }, ACCENTS.map((accent) => h('button', { key: accent, type: 'button', className: 'pagent-swatch', style: { '--pagent-swatch': accent },
+            'aria-label': accent, 'aria-pressed': draft.accent === accent, disabled: !editable || busy, onClick: () => edit('accent', accent) })))),
+        creating ? null : h('div', { className: 'pagent-home-inline' }, h('span', { className: 'pagent-home-label' }, tr('identity.home')), h('span', { className: 'pagent-path', title: identity.home.path }, identity.home.path)));
+      else if (runtimeSection && runtimeDraft === null) content = runtimeLoadError === null
+        ? h('p', { className: 'pagent-hint', role: 'status' }, tr('bot.loadingRuntime'))
+        : h('div', { className: 'pagent-error', role: 'alert' }, tr('error.load', { message: runtimeLoadError }), ' ',
+            h('button', { type: 'button', className: 'pagent-button', onClick: reloadRuntime }, tr('retry')));
+      else if (section === 'agent') {
+        const chosen = botModelKey(runtimeDraft.model);
+        const efforts = Array.isArray(selectedModel?.reasoningEfforts) ? selectedModel.reasoningEfforts.filter((value) => typeof value === 'string') : [];
+        const effort = runtimeDraft.model?.reasoningEffort ?? '';
+        const modelLabel = (model) => `${model.label || model.model} · ${model.provider}`;
+        content = h(React.Fragment, null,
+          h('div', { className: 'pagent-settings-rows' }, switchRow(tr('bot.acceptWork'), tr('bot.pauseHint'), !runtimeDraft.paused,
+            () => setRun((current) => ({ ...current, paused: !current.paused })))),
+          h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('bot.defaultModel')),
+            h('select', { className: 'pagent-input', value: chosen, disabled: busy || unconfirmed, onChange: (event) => {
+              const model = runtimeModels.find((entry) => botModelKey(entry) === event.target.value);
+              setRun((current) => ({ ...current, model: model ? { provider: model.provider, model: model.model } : null }));
+            } }, h('option', { value: '' }, tr('bot.inheritModel')),
+              chosen && !selectedModel ? h('option', { value: chosen, disabled: true }, tr('bot.modelUnavailable', { model: modelLabel(runtimeDraft.model) })) : null,
+              runtimeModels.map((entry) => h('option', { value: botModelKey(entry), key: botModelKey(entry) }, modelLabel(entry)))),
+            h('span', { className: 'pagent-hint' }, tr('bot.modelHint'))),
+          h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('bot.effort')),
+            h('select', { className: 'pagent-input', value: effort, disabled: busy || unconfirmed || efforts.length === 0, onChange: (event) => {
+              const reasoningEffort = event.target.value;
+              setRun((current) => ({ ...current, model: { provider: current.model.provider, model: current.model.model, ...(reasoningEffort ? { reasoningEffort } : {}) } }));
+            } }, h('option', { value: '' }, tr('bot.inheritEffort')),
+              effort && !efforts.includes(effort) ? h('option', { value: effort, disabled: true }, effort) : null,
+              efforts.map((value) => h('option', { key: value, value }, value))),
+            efforts.length ? null : h('span', { className: 'pagent-hint' }, tr('bot.effortHint'))),
+          catalogStatus === 'unavailable' || catalogStatus === 'partial'
+            ? h('div', { className: 'pagent-runtime-warning', role: 'status' },
+                h('span', null, tr(catalogStatus === 'partial' ? 'bot.partialCatalog' : 'bot.catalogOffline')),
+                h('button', { type: 'button', className: 'pagent-button', disabled: busy || unconfirmed || dirty, onClick: reloadRuntime }, tr('retry')))
+            : runtimeModels.length ? null : h('p', { className: 'pagent-hint' }, tr('bot.emptyCatalog')),
+        );
+      }
+      else if (section === 'notifications') {
+        const rows = BOT_NOTICE_TYPES.map((kind) => {
+          const flip = () => setRun((current) => ({ ...current, notifications: { ...current.notifications, [kind]: !current.notifications[kind] } }));
+          return h('div', { key: kind, className: 'pagent-runtime-switch-wrap' },
+            switchRow(tr(`bot.notice.${kind}`), tr(`bot.notice.${kind}.hint`), runtimeDraft.notifications[kind], flip));
+        });
+        content = h(React.Fragment, null, h('p', { className: 'pagent-hint' }, tr('bot.noticeHint')),
+          h('div', { className: 'pagent-settings-rows' }, rows));
+      }
+      else if (section === 'persona') content = h(React.Fragment, null, field('userName', 80), field('persona', 6000, true));
+      else if (section === 'memory') content = h(React.Fragment, null,
+        h('p', { className: 'pagent-hint' }, tr('memory.description')),
+        h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('memory.title')),
+          h('textarea', { className: 'pagent-textarea pagent-mono', value: memory, rows: 10, disabled: busy, placeholder: tr('memory.placeholder'), onChange: (event) => { setMemory(event.target.value); setNotice(null); } })),
+        h('p', { className: 'pagent-hint' }, tr('memory.counter', { ...memoryStats, max: memoryMax })),
+        memoryStats.bytes > memoryMax ? h('p', { className: 'pagent-error', role: 'status' }, tr('memory.tooLarge', { max: memoryMax })) : null,
+        memoryChanged ? h('div', { className: 'pagent-error', role: 'status' }, tr('bot.memoryConflict'), ' ',
+          h('button', { type: 'button', className: 'pagent-button', onClick: refreshMemory }, tr('bot.reloadMemory'))) : null);
+      else content = h(React.Fragment, null,
+        h('p', { className: 'pagent-remove-title' }, tr('identity.removeTitle', { name: identity.name })),
+        h('p', { className: 'pagent-hint' }, tr('identity.removeText')), h('p', { className: 'pagent-hint' }, tr('identity.removeNote')));
+
+      const cannotSubmit = busy || closing || unconfirmed || (section === 'memory' ? !dirty || memoryChanged || memoryStats.bytes > memoryMax :
+        runtimeSection ? runtimeBase === null || !dirty : !editable || (section !== 'remove' && (!dirty || !draft.name.trim())));
+      const buttonKey = section === 'remove' ? (busy ? 'identity.removing' : 'identity.removeConfirm') :
+        section === 'memory' ? (busy ? 'memory.saving' : 'memory.save') : creating ? (busy ? 'identity.creating' : 'identity.create') : busy ? 'identity.saving' : 'identity.save';
+      return h('dialog', { ref: dialog, className: 'pagent-settings-dialog', 'aria-label': title, 'data-closing': closing || undefined,
+        onCancel: (event) => { event.preventDefault(); requestLeave('close'); },
+        onClick: (event) => { if (event.target === event.currentTarget) requestLeave('close'); } },
+        h('form', { className: 'pagent-settings-frame', onSubmit: submit, 'aria-busy': busy || undefined },
+          h('header', { className: 'pagent-settings-head' },
+            section !== 'root' && !creating ? h('button', { type: 'button', className: 'pagent-settings-icon', disabled: busy, title: tr('bot.back'), 'aria-label': tr('bot.back'), onClick: () => requestLeave('root') }, h(BotIcon, { icon: 'back' })) : null,
+            h('div', { className: 'pagent-settings-heading' }, h('h2', null, title), !creating ? h('span', null, base.name) : null),
+            h('button', { ref: cross, type: 'button', className: 'pagent-settings-icon', disabled: busy, title: tr('bot.close'), 'aria-label': tr('bot.close'), onClick: () => requestLeave('close') }, h(BotIcon, { icon: 'close' })),
+          ),
+          h('div', { ref: body, className: 'pagent-settings-scroll', onFocus: (event) => {
+            if (event.target.matches('input, textarea, select')) lastEditorFocus.current = event.target;
+          } },
+            h('section', { key: section, className: 'pagent-settings-screen', 'data-direction': section === 'root' ? 'back' : 'forward' },
+              section === 'root' || creating ? null : h('h3', { 'data-bot-heading': true, tabIndex: -1 }, sectionTitle), content,
+              !editable && !runtimeSection && section !== 'memory' ? h('p', { className: 'pagent-hint' }, tr('identity.notEditable')) : null,
+            ),
+          ),
+          confirmLeave !== null ? h('footer', { className: 'pagent-settings-foot' },
+            h('p', { role: 'status' }, tr('bot.unsaved')),
+            h('button', { ref: leaveButtons, className: 'pagent-button', type: 'button', onClick: resumeEditing }, tr('bot.keep')),
+            h('button', { className: 'pagent-button pagent-button-danger', type: 'button', onClick: () => leave(confirmLeave) }, tr('bot.discard')),
+          ) : section === 'root' ? null : h('footer', { className: 'pagent-settings-foot' },
+            notice === null ? h('span', null) : h('p', { role: notice.tone === 'error' ? 'alert' : 'status', className: 'pagent-message', 'data-tone': notice.tone }, notice.text),
+            h('button', { className: 'pagent-button', type: 'button', disabled: busy, onClick: () => requestLeave(creating ? 'close' : 'root') }, tr(creating ? 'identity.createCancel' : 'bot.back')),
+            h('button', { className: `pagent-button ${section === 'remove' ? 'pagent-button-danger' : 'pagent-button-primary'}`, type: 'submit', disabled: cannotSubmit }, tr(buttonKey)),
+          ),
+        ),
+      );
+    }
+
     function makeIdentityPage(ctx) {
       return function IdentityPage(props) {
         const tr = translatorOf(props);
-        const { state, error, activeId } = useStoreSnapshot();
-        const [selectedId, setSelectedId] = React.useState(null);
-        const [pendingSelection, setPendingSelection] = React.useState(null);
-        const [createMode, setCreateMode] = React.useState(false);
-        const [removeConfirm, setRemoveConfirm] = React.useState(false);
-        const [form, setForm] = React.useState(null);
-        const [formDirty, setFormDirty] = React.useState(false);
-        const [memoryDraft, setMemoryDraft] = React.useState('');
-        const [memoryDirty, setMemoryDirty] = React.useState(false);
-        const [busy, setBusy] = React.useState('');
-        const [identityNotice, setIdentityNotice] = React.useState(null);
-        const [memoryNotice, setMemoryNotice] = React.useState(null);
-        const [talkError, setTalkError] = React.useState(null);
-
+        const { state, error } = useStoreSnapshot();
+        const [target, setTarget] = React.useState(null);
+        const [openError, setOpenError] = React.useState(null);
+        const [opening, setOpening] = React.useState(null);
+        const editable = state?.editable === true;
         const identities = state?.identities ?? [];
-        const selected = identityOf(state, selectedId);
-
-        // Select the active (or first) identity once state arrives. A save that
-        // adds an identity names it as pending so this effect does not bounce
-        // back to the old active identity before the reload lands.
-        React.useEffect(() => {
-          if (state === null) return;
-          if (pendingSelection !== null) {
-            if (state.identities.some((identity) => identity.id === pendingSelection)) {
-              setSelectedId(pendingSelection);
-              setCreateMode(false);
-              setPendingSelection(null);
-            }
-            return;
-          }
-          if (createMode) return;
-          if (selectedId !== null && state.identities.some((identity) => identity.id === selectedId)) return;
-          setSelectedId(activeId ?? state.identities[0]?.id ?? null);
-        }, [state === null ? '' : state.identities.map((identity) => identity.id).join(','), activeId, createMode, selectedId, pendingSelection]);
-
-        // Seed the editor when the selected identity changes or after a save.
-        const selectedIdentityKey = selected === null ? '' : [selected.id, selected.name, selected.role, selected.userName, selected.accent, selected.avatar, selected.persona].join('\u0000');
-        React.useEffect(() => {
-          if (createMode || selected === null || formDirty) return;
-          setForm({
-            name: selected.name,
-            role: selected.role,
-            userName: selected.userName,
-            persona: selected.persona,
-            accent: selected.accent,
-            avatar: selected.avatar,
-          });
-        }, [selectedIdentityKey, createMode, formDirty]);
-
-        // Memory notes can change behind the page (the agent's remember tool);
-        // refresh the draft only while the user has not started editing it.
-        React.useEffect(() => {
-          if (createMode || selected === null || memoryDirty) return;
-          setMemoryDraft(selected.memory.text);
-        }, [selected === null ? '' : selected.memory.text, createMode, memoryDirty]);
-
-        const editable = state?.editable !== false;
-        const preview = form ?? NEW_IDENTITY;
-        const draftStats = React.useMemo(
-          () => ({ bytes: utf8Bytes(memoryDraft), notes: countNoteLines(memoryDraft) }),
-          [memoryDraft],
-        );
-        const memoryMax = selected?.memory.maxBytes ?? state?.memoryPolicy?.maxBytes ?? 6000;
-
-        const selectIdentity = (identity) => {
-          setSelectedId(identity.id);
-          setPendingSelection(null);
-          setCreateMode(false);
-          setRemoveConfirm(false);
-          setFormDirty(false);
-          setMemoryDirty(false);
-          setIdentityNotice(null);
-          setMemoryNotice(null);
-          setTalkError(null);
-          setForm({
-            name: identity.name,
-            role: identity.role,
-            userName: identity.userName,
-            persona: identity.persona,
-            accent: identity.accent,
-            avatar: identity.avatar,
-          });
-          setMemoryDraft(identity.memory.text);
-        };
-
-        const startCreate = () => {
-          setCreateMode(true);
-          setSelectedId(null);
-          setPendingSelection(null);
-          setRemoveConfirm(false);
-          setFormDirty(false);
-          setMemoryDirty(false);
-          setIdentityNotice(null);
-          setMemoryNotice(null);
-          setTalkError(null);
-          setForm({ ...NEW_IDENTITY });
-          setMemoryDraft('');
-        };
-
-        const cancelCreate = () => {
-          const target = identityOf(state, activeId) ?? identities[0] ?? null;
-          if (target !== null) selectIdentity(target);
-          else setCreateMode(false);
-        };
-
-        const edit = (key, value) => {
-          setFormDirty(true);
-          setIdentityNotice(null);
-          setForm((current) => ({ ...(current ?? { ...preview }), [key]: value }));
-        };
-
-        const saveIdentity = async () => {
-          if (form === null) return;
-          if (String(form.name).trim() === '') {
-            setIdentityNotice({ tone: 'error', text: tr('identity.nameRequired') });
-            return;
-          }
-          setBusy('identity');
-          setIdentityNotice(null);
-          try {
-            const clean = {
-              name: form.name,
-              role: form.role,
-              userName: form.userName,
-              avatar: form.avatar,
-              accent: form.accent,
-              persona: form.persona,
-            };
-            const result = await requestJson(IDENTITY_URL, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(createMode ? { identity: clean } : { id: selectedId, identity: clean }),
-            });
-            if (!result.ok || result.data?.ok !== true) {
-              throw new Error(result.data?.message ?? `HTTP ${result.status}`);
-            }
-            const saved = result.data.identity;
-            setFormDirty(false);
-            setCreateMode(false);
-            setSelectedId(saved.id);
-            setPendingSelection(saved.id);
-            setIdentityNotice({ tone: 'ok', text: tr(createMode ? 'identity.created' : 'identity.saved') });
-            await awaitIdentity(saved.id);
-            setPendingSelection(null);
-            setSelectedId(saved.id);
-          } catch (failure) {
-            setIdentityNotice({ tone: 'error', text: tr(createMode ? 'identity.createFailed' : 'identity.saveFailed', { message: messageOf(failure) }) });
-          } finally {
-            setBusy('');
-          }
-        };
-
-        const saveMemory = async () => {
-          if (selected === null) return;
-          setBusy('memory');
-          setMemoryNotice(null);
-          try {
-            const result = await requestJson(MEMORY_URL, {
-              method: 'PUT',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ identityId: selected.id, text: memoryDraft }),
-            });
-            if (!result.ok || result.data?.ok !== true) {
-              throw new Error(result.data?.message ?? `HTTP ${result.status}`);
-            }
-            setMemoryDirty(false);
-            store.patchMemory(selected.id, { text: result.data.text, bytes: result.data.bytes, notes: result.data.notes });
-            setMemoryDraft(result.data.text);
-            setMemoryNotice({ tone: 'ok', text: tr('memory.saved') });
-          } catch (failure) {
-            setMemoryNotice({ tone: 'error', text: tr('memory.saveFailed', { message: messageOf(failure) }) });
-          } finally {
-            setBusy('');
-          }
-        };
-
-        const talk = async () => {
-          if (selected === null) return;
-          setBusy('talk');
-          setTalkError(null);
-          try {
-            await openIdentity(ctx, selected.id);
-          } catch (failure) {
-            setTalkError(tr('identity.openFailed', { message: messageOf(failure) }));
-            setBusy('');
-          }
-        };
-
-        const removeIdentity = async () => {
-          if (selected === null) return;
-          const removingId = selected.id;
-          setBusy('remove');
-          setIdentityNotice(null);
-          try {
-            const result = await requestJson(REMOVE_URL, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ id: removingId }),
-            });
-            if (!result.ok || result.data?.ok !== true) {
-              throw new Error(result.data?.message ?? `HTTP ${result.status}`);
-            }
-            setRemoveConfirm(false);
-            setIdentityNotice({ tone: 'ok', text: tr('identity.removed') });
-            const nextId = await awaitRemovedIdentity(removingId);
-            setSelectedId(nextId);
-            setPendingSelection(null);
-            setFormDirty(false);
-            setMemoryDirty(false);
-            const layout = ctx.get('layout');
-            if (layout !== undefined) layout.selectPanel(PANEL_ID);
-          } catch (failure) {
-            // The configuration edit restarts the Host plugin, so the response
-            // can be cut after the removal committed. Treat a gone identity as
-            // success; otherwise surface the failure.
-            await store.load(true);
-            const current = store.snapshot().state;
-            if (current !== null && !current.identities.some((identity) => identity.id === removingId)) {
-              setRemoveConfirm(false);
-              setIdentityNotice({ tone: 'ok', text: tr('identity.removed') });
-              setSelectedId(current.identities[0]?.id ?? null);
-              const layout = ctx.get('layout');
-              if (layout !== undefined) layout.selectPanel(PANEL_ID);
-            } else {
-              setIdentityNotice({ tone: 'error', text: tr('identity.removeFailed', { message: messageOf(failure) }) });
-            }
-          } finally {
-            setBusy('');
-          }
-        };
-
-        if (state === null) {
-          if (error !== null) {
-            return h(
-              'div',
-              { className: 'pagent-page' },
-              h(
-                'div',
-                { className: 'pagent-page-inner' },
-                h(
-                  'div',
-                  { className: 'pagent-error' },
-                  h('p', { className: 'pagent-message', style: { margin: 0 } }, tr('error.load', { message: error })),
-                  h('button', { type: 'button', className: 'pagent-button', onClick: () => void store.load(true) }, tr('retry')),
-                ),
-              ),
-            );
-          }
-          return h(
-            'div',
-            { className: 'pagent-page' },
-            h(
-              'div',
-              { className: 'pagent-page-inner' },
-              h('p', { className: 'pagent-hint' }, tr('loading')),
-              h('div', { className: 'pagent-skeleton', 'aria-hidden': true }, h('div', { className: 'pagent-sk' }), h('div', { className: 'pagent-sk' }), h('div', { className: 'pagent-sk' })),
-            ),
-          );
+        const openSettings = (identity, event) => setTarget({ identity, trigger: event.currentTarget });
+        async function talk(identity) {
+          setOpening(identity.id);
+          setOpenError(null);
+          try { await openIdentity(ctx, identity.id); }
+          catch (failure) { setOpenError(tr('identity.openFailed', { message: messageOf(failure) })); }
+          finally { setOpening(null); }
         }
-
-        const showEditor = createMode || selected !== null;
-        const editorTitle = createMode ? tr('identity.newTitle') : (selected === null ? tr('identity.editTitle') : selected.name);
-        const editorSubtitle = tr('identity.description');
-
-        const switcher = h(
-          'section',
-          { className: 'pagent-switcher' },
-          h(
-            'div',
-            { className: 'pagent-switcher-head' },
-            h('span', { className: 'pagent-switcher-label' }, tr('identities.title')),
-            h('span', { className: 'pagent-count' }, tr('identities.count', { count: identities.length })),
-          ),
-          h(
-            'div',
-            { className: 'pagent-switcher-rows' },
-            identities.length === 0
-              ? null
-              : identities.map((identity) =>
-                  h(
-                    'button',
-                    {
-                      key: identity.id,
-                      type: 'button',
-                      className: 'pagent-chip',
-                      'data-selected': !createMode && identity.id === selectedId ? 'true' : 'false',
-                      onClick: () => selectIdentity(identity),
-                    },
-                    h(Avatar, { identity, size: 22 }),
-                    h(
-                      'span',
-                      { className: 'pagent-chip-copy' },
-                      h('span', { className: 'pagent-chip-name' }, identity.name),
-                      h('span', { className: 'pagent-chip-role' }, identity.role === '' ? tr('identity.editTitle') : identity.role),
-                    ),
-                  ),
-                ),
-          ),
-        );
-
-        const homeInline =
-          !createMode && selected !== null
-            ? h(
-                'div',
-                { className: 'pagent-home-inline', title: tr('identity.homeHint', { name: selected.name }) },
-                h('span', { className: 'pagent-home-label' }, tr('identity.home')),
-                h('span', { className: 'pagent-path' }, selected.home.path),
-              )
-            : createMode
-              ? h('p', { className: 'pagent-hint' }, tr('identity.homePending'))
-              : null;
-
-        const editorCard = showEditor
-          ? h(
-              'section',
-              { className: 'pagent-card' },
-              h(
-                'div',
-                { className: 'pagent-card-head' },
-                h(
-                  'div',
-                  { className: 'pagent-card-copy' },
-                  h('h2', { className: 'pagent-card-title' }, editorTitle),
-                  h('p', { className: 'pagent-card-desc' }, editorSubtitle),
-                ),
-                createMode
-                  ? null
-                  : h(
-                      'button',
-                      { type: 'button', className: 'pagent-button pagent-button-primary', onClick: () => void talk(), disabled: busy !== '' },
-                      busy === 'talk' ? tr('identity.talkStarting') : tr('identity.talk', { name: preview.name }),
-                    ),
-              ),
-              homeInline,
-              h(
-                'div',
-                { className: 'pagent-grid' },
-                h(
-                  'label',
-                  { className: 'pagent-field' },
-                  h('span', { className: 'pagent-label' }, tr('identity.name')),
-                  h('input', {
-                    className: 'pagent-input',
-                    value: preview.name,
-                    maxLength: 64,
-                    disabled: !editable,
-                    'aria-invalid': String(preview.name).trim() === '' ? 'true' : undefined,
-                    onChange: (event) => edit('name', event.target.value),
-                  }),
-                  h('p', { className: 'pagent-hint' }, tr('identity.nameHint')),
-                ),
-                h(
-                  'label',
-                  { className: 'pagent-field' },
-                  h('span', { className: 'pagent-label' }, tr('identity.role')),
-                  h('input', {
-                    className: 'pagent-input',
-                    value: preview.role,
-                    maxLength: 160,
-                    disabled: !editable,
-                    onChange: (event) => edit('role', event.target.value),
-                  }),
-                  h('p', { className: 'pagent-hint' }, tr('identity.roleHint')),
-                ),
-                h(
-                  'label',
-                  { className: 'pagent-field' },
-                  h('span', { className: 'pagent-label' }, tr('identity.userName')),
-                  h('input', {
-                    className: 'pagent-input',
-                    value: preview.userName,
-                    maxLength: 80,
-                    disabled: !editable,
-                    onChange: (event) => edit('userName', event.target.value),
-                  }),
-                  h('p', { className: 'pagent-hint' }, tr('identity.userNameHint')),
-                ),
-                h(
-                  'label',
-                  { className: 'pagent-field' },
-                  h('span', { className: 'pagent-label' }, tr('identity.avatar')),
-                  h('input', {
-                    className: 'pagent-input',
-                    value: preview.avatar,
-                    maxLength: 16,
-                    placeholder: Array.from(String(preview.name).trim())[0]?.toUpperCase() ?? 'A',
-                    disabled: !editable,
-                    onChange: (event) => edit('avatar', event.target.value),
-                  }),
-                  h('p', { className: 'pagent-hint' }, tr('identity.avatarHint')),
-                ),
-                h(
-                  'div',
-                  { className: 'pagent-field pagent-grid-full' },
-                  h('span', { className: 'pagent-label' }, tr('identity.accent')),
-                  h(
-                    'div',
-                    { className: 'pagent-swatches' },
-                    ACCENTS.map((accent) =>
-                      h('button', {
-                        key: accent,
-                        type: 'button',
-                        className: 'pagent-swatch',
-                        style: { '--pagent-swatch': accent },
-                        'aria-label': accent,
-                        'aria-pressed': preview.accent === accent,
-                        disabled: !editable,
-                        onClick: () => edit('accent', accent),
-                      }),
-                    ),
-                  ),
-                ),
-                h(
-                  'label',
-                  { className: 'pagent-field pagent-grid-full' },
-                  h('span', { className: 'pagent-label' }, tr('identity.persona')),
-                  h('textarea', {
-                    className: 'pagent-textarea',
-                    value: preview.persona,
-                    rows: 4,
-                    maxLength: 6000,
-                    disabled: !editable,
-                    onChange: (event) => edit('persona', event.target.value),
-                  }),
-                  h('p', { className: 'pagent-hint' }, tr('identity.personaHint')),
-                ),
-              ),
-              h(
-                'div',
-                { className: 'pagent-actions' },
-                h(
-                  'p',
-                  { className: 'pagent-hint', style: { margin: 0 } },
-                  !editable
-                    ? tr('identity.notEditable')
-                    : formDirty
-                      ? ''
-                      : tr('identity.unchanged'),
-                ),
-                h(
-                  'div',
-                  { className: 'pagent-actions-right' },
-                  identityNotice === null
-                    ? null
-                    : h('p', { className: 'pagent-message', 'data-tone': identityNotice.tone, role: identityNotice.tone === 'error' ? 'alert' : 'status' }, identityNotice.text),
-                  !createMode && selected !== null
-                    ? h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'pagent-button pagent-button-danger',
-                          onClick: () => {
-                            setRemoveConfirm(true);
-                            setIdentityNotice(null);
-                          },
-                          disabled: busy !== '' || !editable,
-                        },
-                        tr('identity.remove'),
-                      )
-                    : null,
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'pagent-button pagent-button-primary',
-                      onClick: () => void saveIdentity(),
-                      disabled: !editable || busy !== '' || !formDirty,
-                    },
-                    busy === 'identity' ? tr(createMode ? 'identity.creating' : 'identity.saving') : tr(createMode ? 'identity.create' : 'identity.save'),
-                  ),
-                ),
-              ),
-              removeConfirm && selected !== null
-                ? h(
-                    'div',
-                    { className: 'pagent-remove' },
-                    h('p', { className: 'pagent-remove-title' }, tr('identity.removeTitle', { name: selected.name })),
-                    h('p', { className: 'pagent-remove-text' }, tr('identity.removeText')),
-                    h('p', { className: 'pagent-hint' }, tr('identity.removeNote')),
-                    h(
-                      'div',
-                      { className: 'pagent-remove-actions' },
-                      h(
-                        'button',
-                        { type: 'button', className: 'pagent-button', onClick: () => setRemoveConfirm(false), disabled: busy !== '' },
-                        tr('identity.removeCancel'),
-                      ),
-                      h(
-                        'button',
-                        { type: 'button', className: 'pagent-button pagent-button-danger', onClick: () => void removeIdentity(), disabled: busy !== '' },
-                        busy === 'remove' ? tr('identity.removing') : tr('identity.removeConfirm'),
-                      ),
-                    ),
-                  )
-                : null,
-            )
-          : h(
-              'section',
-              { className: 'pagent-card pagent-empty-card' },
-              h('p', { className: 'pagent-empty-title' }, tr('identities.empty')),
-              h('button', { type: 'button', className: 'pagent-button pagent-button-primary', onClick: startCreate }, tr('identities.add')),
-            );
-
-        const memoryCard =
-          !createMode && selected !== null
-            ? h(
-                'section',
-                { className: 'pagent-card' },
-                h(
-                  'div',
-                  { className: 'pagent-card-head' },
-                  h(
-                    'div',
-                    { className: 'pagent-card-copy' },
-                    h('h2', { className: 'pagent-card-title' }, tr('memory.title')),
-                    h('p', { className: 'pagent-card-desc' }, tr('memory.belongsTo', { name: selected.name }) + ' ' + tr('memory.description')),
-                  ),
-                  h('span', { className: 'pagent-count' }, tr('memory.counter', { notes: draftStats.notes, bytes: draftStats.bytes, max: memoryMax })),
-                ),
-                h('textarea', {
-                  className: 'pagent-textarea pagent-mono',
-                  value: memoryDraft,
-                  rows: 8,
-                  placeholder: tr('memory.placeholder'),
-                  'aria-label': tr('memory.title'),
-                  onChange: (event) => {
-                    setMemoryDirty(true);
-                    setMemoryNotice(null);
-                    setMemoryDraft(event.target.value);
-                  },
-                }),
-                h(
-                  'div',
-                  { className: 'pagent-actions' },
-                  h(
-                    'p',
-                    { className: 'pagent-hint', style: { margin: 0 } },
-                    draftStats.bytes > memoryMax
-                      ? h('span', { className: 'pagent-message', 'data-tone': 'error' }, tr('memory.tooLarge', { max: memoryMax }))
-                      : tr('how.tools'),
-                  ),
-                  h(
-                    'div',
-                    { className: 'pagent-actions-right' },
-                    memoryNotice === null
-                      ? null
-                      : h('p', { className: 'pagent-message', 'data-tone': memoryNotice.tone, role: memoryNotice.tone === 'error' ? 'alert' : 'status' }, memoryNotice.text),
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'pagent-button',
-                        onClick: () => void saveMemory(),
-                        disabled: busy !== '' || !memoryDirty || draftStats.bytes > memoryMax,
-                      },
-                      busy === 'memory' ? tr('memory.saving') : tr('memory.save'),
-                    ),
-                  ),
-                ),
-                memoryNotice !== null && memoryNotice.tone === 'error'
-                  ? h('p', { className: 'pagent-error', style: { padding: '8px 10px' }, role: 'alert' }, h('span', { className: 'pagent-message', 'data-tone': 'error' }, memoryNotice.text))
-                  : null,
-              )
-            : null;
-
-        return h(
-          'div',
-          { className: 'pagent-page' },
-          h(
-            'div',
-            { className: 'pagent-page-inner' },
-            h(
-              'header',
-              { className: 'pagent-page-head' },
-              h(
-                'div',
-                null,
-                h('h1', { className: 'pagent-page-title' }, tr('page.title')),
-                h('p', { className: 'pagent-page-desc' }, tr('page.description')),
-              ),
-              createMode
-                ? h('button', { type: 'button', className: 'pagent-button', onClick: cancelCreate }, tr('identity.createCancel'))
-                : identities.length === 0
-                  ? null
-                  : h('button', { type: 'button', className: 'pagent-button pagent-button-primary', onClick: startCreate }, tr('identities.add')),
-            ),
-            talkError === null ? null : h('p', { className: 'pagent-error', style: { padding: '8px 10px' }, role: 'alert' }, h('span', { className: 'pagent-message', 'data-tone': 'error' }, talkError)),
-            switcher,
-            editorCard,
-            memoryCard,
-            h(
-              'details',
-              { className: 'pagent-card pagent-help' },
-              h(
-                'summary',
-                { className: 'pagent-help-summary' },
-                h('span', { className: 'pagent-card-title' }, tr('how.title')),
-                h('span', { className: 'pagent-help-hint' }, tr('how.details')),
-              ),
-              h(
-                'div',
-                { className: 'pagent-help-grid' },
-                h(
-                  'div',
-                  { className: 'pagent-help-item' },
-                  h('p', { className: 'pagent-item-title' }, tr('how.identity.title')),
-                  h('p', { className: 'pagent-item-text' }, tr('how.identity.text', { name: preview.name })),
-                ),
-                h(
-                  'div',
-                  { className: 'pagent-help-item' },
-                  h('p', { className: 'pagent-item-title' }, tr('how.memory.title')),
-                  h('p', { className: 'pagent-item-text' }, tr('how.memory.text')),
-                ),
-                h(
-                  'div',
-                  { className: 'pagent-help-item' },
-                  h('p', { className: 'pagent-item-title' }, tr('how.projects.title')),
-                  h('p', { className: 'pagent-item-text' }, tr('how.projects.text')),
-                ),
-              ),
-            ),
-            h('p', { className: 'pagent-footer' }, tr('footer')),
-          ),
-        );
+        return h('div', { className: 'pagent-page' }, h('div', { className: 'pagent-page-inner' },
+          h('header', { className: 'pagent-page-head' },
+            h('div', null, h('h1', { className: 'pagent-page-title', tabIndex: -1, 'data-bot-settings-fallback': true }, tr('page.title')), h('p', { className: 'pagent-page-desc' }, tr('page.description'))),
+            h('div', { className: 'pagent-work-actions' },
+              h('button', { type: 'button', className: 'pagent-button', onClick: () => ctx.get('layout')?.selectPanel(WORK_PANEL_ID) }, tr('work.title')),
+              h('button', { type: 'button', className: 'pagent-button pagent-button-primary', disabled: !editable, onClick: (event) => openSettings(null, event) }, tr('identities.add')))),
+          openError === null ? null : h('p', { className: 'pagent-error', role: 'alert' }, openError),
+          state === null ? (error === null ? h('p', { role: 'status' }, tr('loading')) : h('div', { className: 'pagent-error', role: 'alert' },
+            tr('error.load', { message: error }), ' ', h('button', { type: 'button', className: 'pagent-button', onClick: () => void store.load(true) }, tr('retry')))) :
+            identities.length === 0 ? h('p', { className: 'pagent-hint' }, tr('identities.empty')) :
+            h('ul', { className: 'pagent-list' }, identities.map((identity) => h('li', { className: 'pagent-card pagent-bot-manager-row', key: identity.id },
+              h(Avatar, { identity, size: 32 }), h('div', { className: 'pagent-settings-row-copy' }, h('strong', null, identity.name), h('small', null, identity.role)),
+              h('button', { type: 'button', className: 'pagent-button', disabled: opening !== null, onClick: () => void talk(identity) },
+                opening === identity.id ? tr('identity.talkStarting') : tr('bot.chat')),
+              h('button', { type: 'button', className: 'pagent-button', 'aria-haspopup': 'dialog', 'aria-label': tr('bot.settingsFor', { name: identity.name }), onClick: (event) => openSettings(identity, event) }, tr('bot.settingsTitle'))))),
+          target === null ? null : h(BotSettingsDialog, { identity: target.identity, trigger: target.trigger, editable, tr, onClose: () => setTarget(null) }),
+        ));
       };
     }
 
@@ -2977,18 +3514,19 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
      * Reload state until one identity id disappears (the Host plugin restarts
      * after removing the identity from configuration).
      * @param identityId - removed identity id.
-     * @returns the first remaining identity id, or null.
+     * @returns whether the updated identity list confirmed removal.
      */
     async function awaitRemovedIdentity(identityId) {
-      for (let attempt = 0; attempt < 12; attempt += 1) {
+      const deadline = Date.now() + 3500;
+      do {
         await store.load(true);
         const state = store.snapshot().state;
         if (state !== null && !state.identities.some((identity) => identity.id === identityId)) {
-          return state.identities[0]?.id ?? null;
+          return true;
         }
         await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-      return store.snapshot().state?.identities[0]?.id ?? null;
+      } while (Date.now() < deadline);
+      return false;
     }
 
     /**
@@ -3344,11 +3882,19 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       const activeGroupVisible = groups.some((group) => group.mode === 'multi' && group.id === activeGroupId);
       const [historyIdentity, setHistoryIdentity] = React.useState(null);
       const [historySessions, setHistorySessions] = React.useState([]);
+      const [sidebarOptions, setSidebarOptions] = React.useState(readSidebarOptions);
+      const [botSettings, setBotSettings] = React.useState(null);
       const sessionSource = ctx.get('sessions');
       const workspaceSource = ctx.get('workspaces');
       const sessionList = useObservable(sessionSource?.list);
       const workspaceList = useObservable(workspaceSource?.list);
       const thinking = useThinkingVisible();
+      const visibleBots = visibleSidebarBots(identities, sidebarOptions, sessionList?.byId);
+      const updateSidebarOptions = (patch) => {
+        const next = botSidebarOptions({ ...sidebarOptions, ...patch });
+        setSidebarOptions(next);
+        try { window.localStorage.setItem(SIDEBAR_OPTIONS_KEY, JSON.stringify(next)); } catch { /* Keeps the current view. */ }
+      };
 
       React.useEffect(() => {
         const timer = setInterval(() => {
@@ -3509,6 +4055,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
               session !== undefined &&
               session.blank !== true &&
               !groupIds.has(session.id) &&
+              !isWorkSession(session.id) &&
               !archived.has(session.id) &&
               session.id !== conversationFocus.sessionId,
           )
@@ -3552,6 +4099,15 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           h(
             'div',
             { className: 'pagent-identity-head-actions' },
+            h(BotSidebarOptions, { options: sidebarOptions, onChange: updateSidebarOptions, tr }),
+            h('button', {
+              type: 'button', className: 'pagent-identity-group',
+              title: tr('work.title'), 'aria-label': tr('work.title'), 'data-open-bot-work': true,
+              onClick: () => ctx.get('layout')?.selectPanel(WORK_PANEL_ID),
+            }, h('svg', { viewBox: '0 0 24 24', width: 15, height: 15, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+              h('rect', { x: 3, y: 7, width: 18, height: 13, rx: 2 }),
+              h('path', { d: 'M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 12h18m-10 1h2' }),
+            )),
             h(
               'button',
               {
@@ -3582,6 +4138,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
               {
                 type: 'button',
                 className: 'pagent-identity-manage',
+                'data-bot-settings-fallback': true,
                 title: tr('identities.manage'),
                 'aria-label': tr('identities.manage'),
                 onClick: manage,
@@ -3592,10 +4149,13 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         ),
         identities.length === 0
           ? h('p', { className: 'pagent-identity-empty' }, tr('identities.empty'))
+          : visibleBots.length === 0
+            ? h('div', { className: 'pagent-bot-filter-empty' }, h('p', { className: 'pagent-identity-empty' }, tr('bot.noUnread')),
+                h('button', { type: 'button', className: 'pagent-button', onClick: () => updateSidebarOptions({ unread: false }) }, tr('bot.showAll')))
           : h(
               'div',
               { className: 'pagent-identity-rows' },
-              identities.map((identity) =>
+              visibleBots.map((identity) =>
                 h(
                   'div',
                   { key: identity.id, className: 'pagent-identity-row-wrap' },
@@ -3618,6 +4178,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
                         'span',
                         { className: 'pagent-identity-name-row' },
                         h('span', { className: 'pagent-identity-name' }, identity.name),
+                        identity.botRuntime?.paused ? h('span', { className: 'pagent-bot-paused' }, tr('bot.paused')) : null,
                         (identity.unread ?? 0) > 0
                           ? h(
                               'span',
@@ -3645,6 +4206,9 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
                     },
                     '↺',
                   ),
+                  h('button', { type: 'button', className: 'pagent-identity-settings', 'aria-haspopup': 'dialog',
+                    title: tr('bot.settingsFor', { name: identity.name }), 'aria-label': tr('bot.settingsFor', { name: identity.name }),
+                    onClick: (event) => setBotSettings({ identity, trigger: event.currentTarget }) }, h(BotIcon, { icon: 'more', size: 15 })),
                 ),
               ),
             ),
@@ -3765,6 +4329,8 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
               onClose: () => setRenamingGroup(null),
               onSave: () => void saveGroupRename(),
             }),
+        botSettings === null ? null : h(BotSettingsDialog, { identity: botSettings.identity, trigger: botSettings.trigger,
+          editable: state?.editable === true, tr, onClose: () => setBotSettings(null) }),
         historyIdentity === null
           ? null
           : h(HistoryDialog, {
@@ -3786,13 +4352,13 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
     function DelegationToggle(props) {
       const tr = translatorOf(props);
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : '';
-      const [enabled, setEnabled] = React.useState(null);
+      const [choice, setChoice] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
+      const [saveFailed, setSaveFailed] = React.useState(false);
+      const enabled = choice?.sessionId === sessionId ? choice.enabled : null;
       React.useEffect(() => {
-        if (sessionId === '') {
-          setEnabled(null);
-          return undefined;
-        }
+        setSaveFailed(false);
+        if (sessionId === '') return undefined;
         let cancelled = false;
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         fetch(`${DELEGATION_URL}?sessionId=${encodeURIComponent(sessionId)}`, {
@@ -3801,10 +4367,10 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         })
           .then((response) => (response.ok ? response.json() : null))
           .then((data) => {
-            if (!cancelled) setEnabled(data !== null && data.enabled === true);
+            if (!cancelled) setChoice(data === null || data.eligible === false ? null : { sessionId, enabled: data.enabled === true });
           })
           .catch(() => {
-            if (!cancelled) setEnabled(null);
+            if (!cancelled) setChoice(null);
           });
         return () => {
           cancelled = true;
@@ -3815,6 +4381,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       const toggle = () => {
         if (busy) return;
         setBusy(true);
+        setSaveFailed(false);
         const next = !enabled;
         fetch(DELEGATION_URL, {
           method: 'POST',
@@ -3822,11 +4389,12 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sessionId, enabled: next }),
         })
-          .then((response) => (response.ok ? response.json() : null))
-          .then((data) => {
-            if (data !== null) setEnabled(data.enabled === true);
+          .then((response) => {
+            if (!response.ok) throw new Error(String(response.status));
+            return response.json();
           })
-          .catch(() => undefined)
+          .then((data) => setChoice((current) => current?.sessionId === sessionId ? { sessionId, enabled: data.enabled === true } : current))
+          .catch(() => setSaveFailed(true))
           .finally(() => setBusy(false));
       };
       return h(
@@ -3847,6 +4415,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           },
           h('span', { className: 'pagent-delegation-knob', 'aria-hidden': true }),
         ),
+        saveFailed ? h('span', { className: 'pagent-error', role: 'alert' }, tr('delegation.saveFailed')) : null,
       );
     }
 
@@ -4376,6 +4945,9 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       __conversations: { followFreshConversation },
       /** Pure working-bubble stalls rule, exported for the node test suite. */
       __progress: { isTurnQuiet },
+      /** Work panel selection, answer request, and private navigation policy. */
+      __work: { visibleHandoffs, handoffAnswerBody, isWorkSession, realSessionFor },
+      __botSettings: { botSidebarOptions, visibleSidebarBots, botSettingsForm, botSettingsPatch, runtimeSettingsPatch, botRuntimeResponse, collectBotNotices },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en: EN, zh: ZH }), 'personal-agent: dictionaries');
 
@@ -4514,6 +5086,14 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
             },
             makeGroupPage(ctx),
           ),
+        );
+
+        ctx.slots.inject('main', () =>
+          ctx.slots.register({ name: 'main', key: WORK_PANEL_ID, locale: NS }, makeWorkPage(ctx)),
+        );
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: 'personal-agent-task-notices', locale: NS, order: 45 },
+            (props) => h(BotTaskNotices, { ...props, ctx })),
         );
 
         // Blank-session hero personalization: identities show their avatar and
@@ -4776,6 +5356,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
             }
             armed = true;
             timer = setTimeout(() => {
+              if (ctx.get('layout')?.panelInfo.getSnapshot().activePanelId === WORK_PANEL_ID) return;
               void openIdentity(ctx, activeId).catch((error) => {
                 console.warn('personal-agent: could not open the active identity:', messageOf(error));
               });

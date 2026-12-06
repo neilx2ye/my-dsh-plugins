@@ -27,7 +27,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -45,10 +45,12 @@ import {
 } from './lib/direct-message.js';
 import { createActivityLog } from './lib/activity.js';
 import { conversationsToClear } from './lib/conversations.js';
+import { openHandoffStore } from './lib/handoff-store.js';
+import { BotRuntimeError, botNotices, boundedBotLookup, createBotRuntimeStore, flattenBotModelCatalog, normalizeBotRuntimePatch, seedBotModel, validateBotModel } from './lib/bot-runtime.js';
+import { HandoffError, handoffCoordinator, readHandoffJournal, requiredHandoffText, workSessionTaskId } from './lib/handoffs.js';
 import {
-  DELEGATION_EVENT,
+  createDelegationChoices,
   delegationDenyFilter,
-  readDelegationChoice,
 } from './lib/delegation.js';
 import {
   Config,
@@ -100,6 +102,11 @@ const FRESH_CONSUME_PATH = '/api/personal-agent/fresh/consume';
 const COMPACT_PATH = '/api/personal-agent/compact';
 /** Mark an identity or group as read. */
 const READ_PATH = '/api/personal-agent/read';
+const HANDOFFS_PATH = '/api/personal-agent/handoffs';
+const HANDOFF_ANSWER_PATH = '/api/personal-agent/handoffs/answer';
+const BOT_RUNTIME_PATH = '/api/personal-agent/bot-runtime';
+const BOT_NOTICES_PATH = '/api/personal-agent/bot-notices';
+const HANDOFF_RETRY_MS = 15_000;
 
 /** Prompt section order just after the fixed Harness identity and before any preset persona. */
 const IDENTITY_SECTION_ORDER = -999;
@@ -713,6 +720,9 @@ export function apply(ctx, rawConfig) {
   const profile = ctx.get('profileContext');
   const dataDir = profile === undefined ? join(dshHome(), 'personal-agent') : join(profile.dir, 'personal-agent');
   const logger = ctx.logger;
+  const botSettings = createBotRuntimeStore(join(dataDir, 'bot-runtime.json'),
+    (error) => logger?.warn?.(`personal-agent: Bot settings: ${messageOf(error)}`));
+  const notificationEnabled = (identityId, kind) => botSettings.get(identityId).notifications[kind] === true;
 
   /**
    * Last observable activity per Session. The working bubble judges a turn by
@@ -1415,6 +1425,131 @@ export function apply(ctx, rawConfig) {
     return record;
   }
 
+  // Seed a real Session selection, not the deployment-wide default. Startup is
+  // announced after the preset is recorded and before Agent maintenance releases
+  // queued work. A resumed/seeded Agent and an explicit model choice stay intact.
+  function seedNewBotModel(agent) {
+    if (!agent?.session || ctx.get('agentPresets')?.presetForSession(agent.session) !== PRESET_ID) return;
+    const identityId = participantSessions.get(agent.session.id)?.identityId ?? groups.get(agent.session.id)?.hostId ??
+      recordForCwd(agent.session.header.cwd)?.identity.id;
+    // Persist the exact owner-selected route even if the provider later becomes
+    // unavailable; DSH reports its normal error instead of billing another model.
+    if (identityId) seedBotModel(agent, botSettings.get(identityId).model);
+  }
+  ctx.inject(['agents', 'agentPresets'], (scope) => scope.on('agent/created', ({ agent, source, signal }) => {
+    if (source === 'startup' && !signal?.aborted) seedNewBotModel(agent);
+  }));
+
+  // ── Bot work: exact identity/session routing and owner-only answers ─────────
+
+  let handoffRuntime;
+  const ordinaryIdentity = (agent) => {
+    const session = agent?.session;
+    if (!session || session.header.origin === 'subagent' || session.header.parentSession !== undefined ||
+        groupForAgent(agent, ctx) !== undefined || workSessionTaskId(session.id) !== undefined) return undefined;
+    // Effective cwd can change; it must not grant another identity’s authority.
+    return recordForCwd(session.header.cwd);
+  };
+  const delegationChoices = createDelegationChoices(join(dataDir, 'delegation.json'));
+  const delegationAllowed = (agent, legacy) => {
+    const record = ordinaryIdentity(agent);
+    return record !== undefined && delegationChoices.get(agent.session, record.identity.id, { legacy });
+  };
+  const handoffAllowed = (agent) => delegationAllowed(agent, false);
+
+  function publicHandoff(row, archived) {
+    const name = (id) => records.find((record) => record.identity.id === id)?.identity.name ?? id;
+    const available = (id, identity) => !archived.has(id) && records.some((record) => record.identity.id === identity);
+    return {
+      id: row.id, fromIdentityId: row.fromIdentityId, fromName: name(row.fromIdentityId),
+      toIdentityId: row.toIdentityId, toName: name(row.toIdentityId), title: row.title, instructions: row.instructions,
+      status: row.status, createdAt: row.createdAt, updatedAt: row.updatedAt,
+      ...(available(row.fromSessionId, row.fromIdentityId) ? { fromSessionId: row.fromSessionId } : {}),
+      ...((row.deliveries[0]?.acceptedAt || row.lastReport) && available(row.toSessionId, row.toIdentityId) ? { toSessionId: row.toSessionId } : {}),
+      ...(row.questionId ? { questionId: row.questionId, question: row.question } : {}),
+      ...(row.result === undefined ? {} : { result: row.result }),
+      ...(row.error === undefined ? {} : { error: row.error }),
+      ...(row.deliveryError === undefined ? {} : { deliveryError: row.deliveryError }),
+    };
+  }
+
+  async function requireHandoffs() {
+    const runtime = handoffRuntime;
+    if (runtime === undefined) throw new HandoffError('handoff-unavailable', 'Bot work is not available in this Host.', 503);
+    const ready = await runtime.ready;
+    runtime.signal.throwIfAborted();
+    if (ready.error) throw ready.error;
+    return ready;
+  }
+
+  ctx.inject(['sessionController', 'workspaceRegistry', 'sessions', 'sessionPersistence'], (scope) => {
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    const controller = scope.sessionController;
+    const registry = scope.workspaceRegistry;
+    const log = (error) => logger?.warn?.(`personal-agent: Bot work: ${messageOf(error)}`);
+    async function openAgent(row, delivery) {
+      const returning = delivery.kind === 'result';
+      const identityId = returning ? row.fromIdentityId : row.toIdentityId;
+      const sessionId = returning ? row.fromSessionId : row.toSessionId;
+      const record = records.find((entry) => entry.identity.id === identityId);
+      if (!record) throw new HandoffError('handoff-identity-gone', `Identity ${identityId} is no longer configured.`);
+      if (registry.archivedSessionIds.includes(sessionId)) {
+        throw new HandoffError('handoff-session-archived', returning ? 'The original conversation was archived; the outcome remains in Work.' : 'The task conversation was archived.');
+      }
+      const workspace = await ensureIdentity(identityId, registry);
+      signal.throwIfAborted();
+      let found = await controller.resolveAgent(sessionId);
+      if (found.error?.code === 'session/not-found' && delivery.kind === 'request' && !delivery.acceptedAt) {
+        signal.throwIfAborted();
+        const created = await controller.create({ sessionId, workspaceId: workspace.id, agentPreset: PRESET_ID });
+        if (created.sessionId !== sessionId) throw new HandoffError('handoff-session-conflict', 'The reserved task conversation could not be claimed.');
+        found = await controller.resolveAgent(sessionId);
+      }
+      signal.throwIfAborted();
+      if (found.error?.code === 'session/not-found') {
+        throw new HandoffError('handoff-session-gone', returning ? 'The original conversation no longer exists; the outcome remains in Work.' : 'The task conversation no longer exists.');
+      }
+      if (found.error) throw found.error;
+      const agent = found.agent;
+      if (!workspace.sessionIds.includes(sessionId) || registry.archivedSessionIds.includes(sessionId) ||
+          recordForCwd(agent.session.header.cwd) !== record || agent.session.header.origin === 'subagent' ||
+          agent.session.header.parentSession !== undefined || groupForAgent(agent, ctx) !== undefined) {
+        throw new HandoffError('handoff-session-owner', 'The conversation no longer belongs to the recorded identity.');
+      }
+      return agent;
+    }
+    const ready = openHandoffStore(join(dataDir, 'handoffs.json')).then((store) => ({
+      store,
+      coordinator: handoffCoordinator({ store, signal, openAgent, flush: (session) => scope.sessions.flush(session),
+        isIdle: (id) => scope.get('agents')?.get(id)?.status === 'idle',
+        assertAdmission: (from, to) => {
+          botSettings.assertReadable();
+          if (botSettings.get(from).paused) throw new HandoffError('handoff-paused', 'The sending Bot is paused. Resume it before handing off new work.');
+          if (botSettings.get(to).paused) throw new HandoffError('handoff-paused', 'The recipient Bot is paused and cannot accept new work.');
+        },
+        noticeEnabled: notificationEnabled, log }),
+    })).catch((error) => { log(error); return { error }; });
+    handoffRuntime = { ready, signal };
+    function sweep(recover) {
+      void ready.then((entry) => signal.aborted ? undefined : entry.coordinator?.sweep({ recover })).catch(log);
+    }
+    sweep(true);
+    const timer = setInterval(() => sweep(false), HANDOFF_RETRY_MS);
+    timer.unref?.();
+    const offEnd = scope.on('session/event', (session, event) => {
+      if (event.type === 'turn/end' && workSessionTaskId(session.id) !== undefined) {
+        void ready.then((entry) => entry.coordinator?.onTurnEnd(session.id));
+      }
+    });
+    return () => {
+      lifetime.abort();
+      clearInterval(timer);
+      offEnd();
+      if (handoffRuntime?.signal === signal) handoffRuntime = undefined;
+    };
+  });
+
   // ── per-agent identity and memory prompts ─────────────────────────────────
 
   ctx.inject(['agents', 'systemPrompt'], (scope) => {
@@ -1582,7 +1717,7 @@ export function apply(ctx, rawConfig) {
       const workspace = await ensureIdentity(identityId, registry);
       const stale = conversationsToClear(workspace.sessionIds, {
         archived: registry.archivedSessionIds,
-        excluded: [...groups.keys(), ...participantSessions.keys()],
+        excluded: [...groups.keys(), ...participantSessions.keys(), ...workspace.sessionIds.filter(workSessionTaskId)],
       });
       const { sessionId } = await controller.create({ workspaceId: workspace.id, agentPreset: PRESET_ID });
       const previousFresh = freshSessions.get(identityId);
@@ -1614,7 +1749,7 @@ export function apply(ctx, rawConfig) {
     const stale = conversationsToClear(reset.stale.filter((id) => members.has(id)), {
       keep: reset.sessionId,
       archived: registry.archivedSessionIds,
-      excluded: [...groups.keys(), ...participantSessions.keys()],
+      excluded: [...groups.keys(), ...participantSessions.keys(), ...workspace.sessionIds.filter(workSessionTaskId)],
     });
     let cleared = 0;
     let failed = 0;
@@ -1724,11 +1859,77 @@ export function apply(ctx, rawConfig) {
       const group = groupForAgent(agent, ctx);
       return group !== undefined && typeof group.hostId === 'string' && !participantSessions.has(agent.session.id);
     };
+    const textOutput = {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    };
+    scope.tools.register({
+      name: 'bot_handoff',
+      description: 'Discover other personal identities, or asynchronously delegate a specific user-authorized task to one. Return after submission; the work result will come back in a later turn.',
+      parameters: {
+        type: 'object', additionalProperties: false, required: ['action'],
+        properties: {
+          action: { type: 'string', enum: ['list', 'send', 'status'] },
+          to: { type: 'string', description: 'For send: another identity ID from list.' },
+          title: { type: 'string', maxLength: 160, description: 'For send: short task title.' },
+          instructions: { type: 'string', maxLength: 8000, description: 'For send: bounded scope, relevant facts, and expected deliverable. Never paste credentials.' },
+          id: { type: 'string', description: 'For status: a task delegated from this conversation.' },
+        },
+      },
+      output: textOutput,
+      async execute(args, exec) {
+        const from = ordinaryIdentity(exec.agent);
+        if (!from || !handoffAllowed(exec.agent)) throw new HandoffError('handoff-disabled', 'Enable delegation in this private identity conversation first.', 403);
+        const { session } = exec.agent;
+        if (args.action === 'list') return JSON.stringify(records.filter((record) => record !== from).map(({ identity }) => ({ id: identity.id, name: identity.name, role: identity.role })));
+        const { store, coordinator } = await requireHandoffs();
+        if (args.action === 'status') {
+          const row = store.get(args.id);
+          if (!row || row.fromSessionId !== session.id || row.fromIdentityId !== from.identity.id) throw new HandoffError('handoff-not-found', 'No such task from this conversation.', 404);
+          return JSON.stringify({ id: row.id, status: row.status, question: row.question, result: row.result, error: row.error, deliveryError: row.deliveryError });
+        }
+        const turn = readHandoffJournal(session);
+        if (args.action !== 'send' || !turn.ownerTurn || !handoffAllowed(exec.agent)) {
+          throw new HandoffError('handoff-owner-turn', 'Only a turn with input from the profile owner can delegate work.', 403);
+        }
+        const to = records.find((record) => record.identity.id === args.to);
+        if (!to) throw new HandoffError('handoff-identity-gone', 'Choose a configured identity ID from list.', 404);
+        const originKey = createHash('sha256').update(JSON.stringify([session.id, turn.turn, exec.callId])).digest('hex');
+        const row = await coordinator.create({
+          fromIdentityId: from.identity.id, fromSessionId: session.id, toIdentityId: to.identity.id,
+          title: args.title, instructions: args.instructions, callerSignal: exec.signal, originKey,
+        });
+        return JSON.stringify({ id: row.id, status: row.status, to: to.identity.id, next: 'End this turn. The outcome will arrive in a later turn.' });
+      },
+    }, { when: ({ agent }) => handoffRuntime !== undefined && handoffAllowed(agent) });
+    scope.tools.register({
+      name: 'bot_handoff_report',
+      description: 'Report the outcome of this assigned Bot task, or pause it with a specific question for the profile owner. Your report, not an ordinary chat answer, updates the task.',
+      parameters: {
+        type: 'object', additionalProperties: false, required: ['status', 'text'],
+        properties: {
+          status: { type: 'string', enum: ['done', 'needs_you', 'failed'] },
+          text: { type: 'string', maxLength: 12000, description: 'Deliverable and evidence, one question (max 2000 characters), or a concrete blocker. Do not include secrets.' },
+        },
+      },
+      output: textOutput,
+      async execute(args, exec) {
+        const session = exec.agent?.session;
+        const id = workSessionTaskId(session?.id);
+        const identity = recordForCwd(session?.header?.cwd)?.identity;
+        if (!id || !identity) throw new HandoffError('handoff-forbidden', 'Reports must come from the assigned identity’s task conversation.', 403);
+        const { coordinator } = await requireHandoffs();
+        const callId = createHash('sha256').update(JSON.stringify([session.id, readHandoffJournal(session).turn, exec.callId])).digest('hex');
+        const row = await coordinator.report({ id, identityId: identity.id, session, callId, status: args.status, text: args.text, callerSignal: exec.signal });
+        exec.concludeTurn?.();
+        return JSON.stringify({ id, status: row.status });
+      },
+    }, { when: ({ agent }) => handoffRuntime !== undefined && workSessionTaskId(agent?.session?.id) !== undefined });
     scope.tools.register(buildRememberTool(recordForExec), { when: whenIdentity });
     scope.tools.register(buildRecallTool(recordForExec), { when: whenIdentity });
     scope.tools.register(buildNewConversationTool(recordForExec, scheduleConversation), {
       when: ({ agent }) =>
-        whenIdentity({ agent }) && agent.session.origin !== 'subagent' && groupForAgent(agent, ctx) === undefined,
+        whenIdentity({ agent }) && agent.session.origin !== 'subagent' && groupForAgent(agent, ctx) === undefined && workSessionTaskId(agent.session.id) === undefined,
     });
     // `message_identity` is intentionally not registered: a private identity
     // conversation must not spawn a child agent and wait on it. The builder and
@@ -1750,7 +1951,7 @@ export function apply(ctx, rawConfig) {
     const gateFor = (agent) => {
       let restriction = null;
       const apply = () => {
-        const allowed = readDelegationChoice(agent.session.log);
+        const allowed = delegationAllowed(agent, true);
         if (allowed) {
           releaseDisposable(restriction);
           restriction = null;
@@ -1778,6 +1979,10 @@ export function apply(ctx, rawConfig) {
       if (installs.has(agent)) return;
       if (recordForAgent(agent, scope) === undefined) return;
       if (agent.session.origin === 'subagent' || groupForAgent(agent, scope) !== undefined) return;
+      if (workSessionTaskId(agent.session.id) !== undefined) {
+        if (!delegationGates.has(agent)) delegationGates.set(agent, gateFor(agent));
+        return;
+      }
       const fiber = agent.ctx.inject(['commands'], (commandCtx) => {
         commandCtx.commands.register({
           name: 'new',
@@ -1810,14 +2015,6 @@ export function apply(ctx, rawConfig) {
       if (fiber === undefined) return;
       installs.delete(agent);
       fiber.dispose().catch((error) => logger?.warn?.(`personal-agent: command cleanup failed: ${messageOf(error)}`));
-    });
-    // Flipping the switch appends one selection event; the gate follows it
-    // immediately, so the next step already sees the new tool set.
-    scope.on('session/event', (session, event) => {
-      if (event?.type !== DELEGATION_EVENT) return;
-      const agent = scope.agents.get(session.id);
-      if (agent === undefined) return;
-      delegationGates.get(agent)?.sync();
     });
     scope.effect(
       () => () => {
@@ -2179,7 +2376,13 @@ export function apply(ctx, rawConfig) {
             logger?.warn?.(`personal-agent: could not resolve a workspace preset: ${messageOf(error)}`);
           }
         }
-        return original.call(this, request);
+        const created = await original.call(this, request);
+        if (created.agentPreset === PRESET_ID && created.sessionId === request?.sessionId) {
+          // SessionController can promote a named blank placeholder rather than
+          // emit a fresh startup. The same guard protects its explicit choice.
+          seedNewBotModel(ctx.get('agents')?.get(created.sessionId));
+        }
+        return created;
       });
   });
 
@@ -2273,10 +2476,11 @@ export function apply(ctx, rawConfig) {
         identities: records.map((record) => {
           const info = homesInfo.get(record.identity.id);
           const identity = record.identity;
+          const { paused, notifications } = botSettings.get(identity.id);
           const registry = registryRef;
           const archived = new Set(registry?.archivedSessionIds ?? []);
           const workspace = registry?.list().find((candidate) => candidate.id === info?.workspaceId);
-          const latestSessionId = workspace?.sessionIds.find((id) => !archived.has(id) && !groups.has(id)) ?? null;
+          const latestSessionId = workspace?.sessionIds.find((id) => !archived.has(id) && !groups.has(id) && workSessionTaskId(id) === undefined) ?? null;
           const fresh = freshSessions.get(identity.id);
           const freshSessionId = !startingResets.has(identity.id) && typeof fresh === 'string' &&
             workspace?.sessionIds.includes(fresh) && !archived.has(fresh) ? fresh : null;
@@ -2299,6 +2503,7 @@ export function apply(ctx, rawConfig) {
             freshSessionId,
             freshResetFrom: freshSessionId === null ? null : pendingResets.get(identity.id)?.source ?? null,
             unread: unreadIdentities.get(identity.id) ?? 0,
+            botRuntime: { paused, notifications },
             memory: {
               path: record.paths.memoryFile,
               text: record.store.read(),
@@ -2344,6 +2549,97 @@ export function apply(ctx, rawConfig) {
       'personal-agent: state route',
     );
 
+    async function currentBotCatalog() {
+      const controller = ctx.get('sessionController');
+      if (!controller?.modelCatalog) throw new BotRuntimeError('bot-catalog-unavailable', 'The model catalog is unavailable on this Host.', 503);
+      try { return await boundedBotLookup(() => controller.modelCatalog()); }
+      catch { throw new BotRuntimeError('bot-catalog-unavailable', 'The model catalog is unavailable right now.', 503); }
+    }
+
+    scope.effect(() => scope.connection.fetch.register({
+      path: BOT_RUNTIME_PATH, methods: ['GET', 'PUT'], requestBody: 'buffered',
+      fetch: async (request) => {
+        const reading = request.method === 'GET';
+        let body;
+        if (!reading) {
+          try { body = await readObjectBody(request); }
+          catch (error) { return failure(400, 'invalid-body', messageOf(error)); }
+        }
+        const id = reading ? new URL(request.url, 'http://localhost').searchParams.get('identityId') : body.identityId;
+        if (typeof id !== 'string' || id === '') return failure(400, 'invalid-identity', 'identityId must be a non-empty string.');
+        if (!records.some((record) => record.identity.id === id)) return failure(404, 'unknown-identity', 'No such Bot identity.');
+        try {
+          botSettings.assertReadable();
+          if (reading) {
+            const catalog = await currentBotCatalog().catch(() => null);
+            const catalogStatus = catalog === null ? 'unavailable' : catalog.failures?.length > 0 ? 'partial' : 'ok';
+            return json({ ok: true, settings: botSettings.get(id), models: flattenBotModelCatalog(catalog), catalogStatus });
+          }
+          const patch = normalizeBotRuntimePatch(body.patch);
+          if (patch.model) {
+            const catalog = await currentBotCatalog();
+            if (catalog.failures?.some(({ id: provider }) => provider === patch.model.provider)) {
+              throw new BotRuntimeError('bot-catalog-unavailable', 'The selected provider’s catalog is unavailable right now.', 503);
+            }
+            validateBotModel(patch.model, flattenBotModelCatalog(catalog));
+          }
+          return json({ ok: true, settings: await botSettings.update(id, patch) });
+        } catch (error) {
+          if (error instanceof BotRuntimeError) return failure(error.status, error.code, error.message);
+          logger?.warn?.(`personal-agent: could not save Bot settings: ${messageOf(error)}`);
+          return failure(503, 'bot-runtime-store', 'Bot settings could not be saved.');
+        }
+      },
+    }), 'personal-agent: Bot runtime settings');
+
+    scope.effect(() => scope.connection.fetch.register({
+      path: BOT_NOTICES_PATH, methods: ['GET'], requestBody: 'buffered',
+      fetch: async () => {
+        try {
+          botSettings.assertReadable();
+          const { store } = await requireHandoffs();
+          return json({ ok: true, notices: botNotices(store.listNoticeRows(),
+            (id) => records.find((record) => record.identity.id === id)?.identity) });
+        } catch (error) {
+          return failure(503, 'bot-notices-unavailable', messageOf(error));
+        }
+      },
+    }), 'personal-agent: Bot work notices');
+
+    // connection.fetch admits only the profile owner. The answer operation is
+    // deliberately not registered as an Agent tool.
+    scope.effect(() => scope.connection.fetch.register({
+      path: HANDOFFS_PATH, methods: ['GET'], requestBody: 'buffered',
+      fetch: async () => {
+        try {
+          const { store } = await requireHandoffs();
+          const archived = new Set(ctx.get('workspaceRegistry')?.archivedSessionIds ?? []);
+          return json({ ok: true, tasks: store.list().map((row) => publicHandoff(row, archived)) });
+        } catch (error) {
+          return failure(503, 'handoff-unavailable', messageOf(error));
+        }
+      },
+    }), 'personal-agent: list bot work');
+
+    scope.effect(() => scope.connection.fetch.register({
+      path: HANDOFF_ANSWER_PATH, methods: ['POST'], requestBody: 'buffered',
+      fetch: async (request) => {
+        let body;
+        try { body = await readObjectBody(request); }
+        catch (error) { return failure(400, 'invalid-body', messageOf(error)); }
+        try {
+          const id = requiredHandoffText(body.id, 'Task ID', 64);
+          const questionId = requiredHandoffText(body.questionId, 'Question ID', 64);
+          const { store, coordinator } = await requireHandoffs();
+          if (!store.get(id)) return failure(404, 'handoff-not-found', 'No such task.');
+          const task = await coordinator.answer({ id, questionId, answer: body.answer });
+          return json({ ok: true, task: publicHandoff(task, new Set(ctx.get('workspaceRegistry')?.archivedSessionIds ?? [])) });
+        } catch (error) {
+          return failure(error instanceof HandoffError ? error.status : 503, error.code ?? 'handoff-unavailable', messageOf(error));
+        }
+      },
+    }), 'personal-agent: answer bot work question');
+
     scope.effect(
       () =>
         scope.connection.fetch.register({
@@ -2358,7 +2654,7 @@ export function apply(ctx, rawConfig) {
               const params = new URL(request.url, 'http://localhost').searchParams;
               const agent = agentFor(params.get('sessionId') ?? '');
               if (agent === undefined) return failure(404, 'unknown-session', 'no such conversation');
-              return json({ enabled: readDelegationChoice(agent.session.log) });
+              return json({ eligible: ordinaryIdentity(agent) !== undefined, enabled: handoffAllowed(agent) });
             }
             let body;
             try {
@@ -2370,22 +2666,17 @@ export function apply(ctx, rawConfig) {
             if (agent === undefined) return failure(404, 'unknown-session', 'no such conversation');
             // Only a private identity chat carries this permission: a group has
             // its own route to its members, and a child must not widen its own.
-            if (
-              recordForAgent(agent, scope) === undefined ||
-              groupForAgent(agent, scope) !== undefined ||
-              agent.session.origin === 'subagent'
-            ) {
-              return failure(400, 'not-an-identity-chat', 'subagent permission belongs to a private identity conversation');
+            const identity = ordinaryIdentity(agent)?.identity;
+            if (identity === undefined || typeof body.enabled !== 'boolean') {
+              return failure(400, 'not-an-identity-chat', 'delegation permission belongs to a private identity conversation');
             }
-            const enabled = body.enabled === true;
-            agent.session.append(DELEGATION_EVENT, { enabled });
             try {
-              await ctx.get('sessions')?.flush?.(agent.session);
+              await delegationChoices.set(agent.session.id, identity.id, body.enabled);
             } catch (error) {
-              logger?.warn?.(`personal-agent: could not persist the subagent choice: ${messageOf(error)}`);
+              return failure(503, 'delegation-write-failed', messageOf(error));
             }
             delegationGates.get(agent)?.sync();
-            return json({ enabled: readDelegationChoice(agent.session.log) });
+            return json({ enabled: handoffAllowed(agent) });
           },
         }),
       'personal-agent: delegation route',
@@ -2531,6 +2822,9 @@ export function apply(ctx, rawConfig) {
               return failure(409, 'save-failed', messageOf(error));
             }
 
+            await botSettings.remove(identityId).catch((error) => {
+              logger?.warn?.(`personal-agent: could not remove Bot runtime settings: ${messageOf(error)}`);
+            });
             let movedTo = null;
             let retained = [];
             try {
@@ -2562,15 +2856,22 @@ export function apply(ctx, rawConfig) {
             if (typeof body.identityId !== 'string' || body.identityId === '') {
               return failure(400, 'invalid-identity', 'identityId must be a non-empty string');
             }
-            if (typeof body.text !== 'string') return failure(400, 'invalid-memory', 'text must be a string');
+            if (typeof body.text !== 'string' || (body.expectedText !== undefined && typeof body.expectedText !== 'string')) {
+              return failure(400, 'invalid-memory', 'text and expectedText must be strings');
+            }
             const record = records.find((candidate) => candidate.identity.id === body.identityId);
             if (record === undefined) return failure(404, 'unknown-identity', `no identity "${body.identityId}"`);
             try {
               const saved = await record.store.mutate(async () => {
+                const current = record.store.read();
+                if (body.expectedText !== undefined && current !== body.expectedText && current !== body.text) {
+                  return { conflict: true, text: current, bytes: byteLength(current), notes: countNotes(current) };
+                }
                 const text = await writeMemory(record.paths.memoryFile, body.text, settings.memory.maxBytes);
                 record.store.commit(text);
                 return { text, bytes: byteLength(text), notes: countNotes(text) };
               });
+              if (saved.conflict) return json({ code: 'memory-conflict', current: { text: saved.text, bytes: saved.bytes, notes: saved.notes } }, 409);
               return json({ ok: true, ...saved });
             } catch (error) {
               return failure(400, 'memory-rejected', messageOf(error));
@@ -2590,7 +2891,7 @@ export function apply(ctx, rawConfig) {
      */
     async function newestConversation(workspace, registry) {
       const archived = new Set(registry.archivedSessionIds);
-      const candidates = workspace.sessionIds.filter((id) => !archived.has(id) && !groups.has(id));
+      const candidates = workspace.sessionIds.filter((id) => !archived.has(id) && !groups.has(id) && workSessionTaskId(id) === undefined);
       if (candidates.length === 0) return null;
       const controller = ctx.get('sessionController');
       if (controller !== undefined && typeof controller.list === 'function') {

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Personal agents",
-    "description": "Turn this profile into several personal identities: each has its own memory and home, and the sidebar lists identities instead of workspaces and sessions."
+    "description": "Manage personal Bots with their own homes, memory, and default models, plus group chats, asynchronous task handoffs, and task notices."
   }
 }

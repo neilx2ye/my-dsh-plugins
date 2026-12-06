@@ -192,6 +192,34 @@ conversations keep the profile default. The identity and memory prompt sections
 are registered on an agent only when its working directory is inside an
 identity's home, so project agents are untouched.
 
+### Bot settings and sidebar options
+
+Click **…** on a Bot row to open its settings without leaving the current
+conversation. The identity manager uses the same dialog for new and existing
+Bots. **Profile**, **Instructions**, and **Memory** are separate screens;
+leaving an edited screen asks before discarding the draft. Memory saves reject
+newer notes instead of overwriting them. On a collapsed sidebar, use the
+manager’s **Bot settings** button.
+
+The sliders icon in the **Identities** header opens the sidebar options. Choose
+configured order, recent conversation, or name, and optionally show unread Bots
+only. These preferences are local to the browser and do not change the group
+list or the profile’s configured identities.
+
+In **Agent**, choose an exact provider and model from the DSH catalog, with a
+reasoning effort where offered, or inherit the DSH default. It seeds new Bot
+conversations and does not change the deployment-wide model or an existing
+conversation's model selection. Turn **Accept new Bot tasks** off to pause new
+handoffs in either direction for this Bot; direct and group chat, accepted
+handoffs, answers to open questions, and result delivery are not stopped.
+
+Under **Task notifications**, control **Needs you**, **Task completed**, and
+**Task failed** independently for this Bot's assigned tasks. New notices appear
+in the open DSH page and link to Work; muting a kind does not change its task
+status, and opening a new tab does not replay old notices. This is independent
+of the system/Web Push notification plugin. These runtime settings are stored
+per identity in the profile's `bot-runtime.json`.
+
 ## Configuration
 
 Identities are configuration, not a separate database, so they survive upgrades
@@ -371,28 +399,40 @@ uses the same rule: the session title and preset controls are hidden, and the
 identity's avatar/name or the group name is shown instead. Project heroes and
 headers are unchanged.
 
-### Subagents are a per-conversation decision
+### Bot work: hand off a task without waiting
 
-A private identity conversation starts **without** the delegation tools
-(`subagent`, `subagent_fork`, `subagent_control`, `workflow`). The switch in the
-model and reasoning menu — `允许开子代理` — turns them on for that conversation
-only.
+1. Configure at least two identities. In the first identity’s private chat, open
+   the model menu and enable **Allow subagents and Bot handoffs** for that chat.
+2. Ask it to hand a specific job to the other identity, with an expected result.
+   `bot_handoff` lists identities, sends a task, and checks tasks originating in
+   the current conversation. A send commits a task and returns immediately;
+   it does not wait for the recipient’s model to finish.
+3. Open **Work** from the identity sidebar or manager to see who owns each task,
+   its status, and links to the original chat and the recipient’s dedicated chat.
+   Answer **Needs you** questions there. The answer continues that same task
+   chat. When the recipient reports `done` or `failed`, the outcome is saved
+   and delivered to the original chat as a new Agent message.
 
-The choice is recorded as one Session event (`personal-agent/delegation`) and the
-Host applies it with `tools.restrict({ deny })` on that Agent's own scope, so it
-follows the conversation across restarts, never leaks to another identity or a
-group, and takes effect on the next step. Other conversations are untouched: the
-default stays off.
+The owner explicitly enables delegation per private conversation. The choice is
+stored in profile-local `delegation.json` and applied to the Agent’s tools on the
+next step. An old `personal-agent/delegation` record can still grant subagents
+when readable, but it does not grant Bot handoffs. Group chats, project chats,
+subagents, and dedicated task chats cannot start a handoff. An incoming relay
+alone cannot initiate a new handoff. `bot_handoff_report` belongs only to the
+assigned task Session; only the owner can answer its questions.
 
-Why it is off by default: reaching another identity used to mean starting a
-one-shot child and waiting for it inside the same turn, and a child that stalled
-left the caller on a silent tool call with no deadline — indistinguishable from a
-frozen assistant. Now the user grants the capability when a task needs it.
+Work is profile-local (`handoffs.json`). Tasks are stored before dispatch, with
+stable message IDs used to reconcile an interrupted delivery on restart. If DSH
+has already accepted an input but it no longer exists in a queued or consumed
+turn, Personal Agent reports the loss instead of replaying potentially executed
+work. A turn that ends without a report is not counted as done. An archived or
+unavailable original conversation is never replaced with another one; the
+outcome stays visible in Work. A dedicated Bot task Session in its identity’s
+home is not a Git worktree or a permission sandbox. No connectors, PR tracking,
+or automatic cross-Bot chains are included in this version.
 
-Direct messages are gone entirely: `message_identity` is not registered, and a
-private chat carries no peer roster. Group chats keep `ask_identity` and behave
-exactly as before. Earlier `dms/` transcripts stay on disk but nothing writes to
-them any more.
+Generic direct messages remain disabled; legacy groups keep `ask_identity` and
+new groups still fan out human messages as before.
 
 ### Unread badges
 
@@ -458,6 +498,11 @@ All of these are owner-admitted by `connection.fetch` before the handler runs:
 | `POST /api/personal-agent/group/send` | Fan one user message out to the addressed participants |
 | `POST /api/personal-agent/group/remove` | Close a group, archive its Sessions, and remove its workspace |
 | `POST /api/personal-agent/group/rename` | Rename a group and its workspace |
+| `GET /api/personal-agent/bot-runtime` | Read one Bot's runtime settings and available models |
+| `PUT /api/personal-agent/bot-runtime` | Update one Bot's model, pause state, or notification preferences |
+| `GET /api/personal-agent/bot-notices` | Read recent task notices from committed task records |
+| `GET /api/personal-agent/handoffs` | List profile-local Bot work and outcomes |
+| `POST /api/personal-agent/handoffs/answer` | Submit the owner’s answer to a specific current task question |
 
 ## Security and privacy
 
