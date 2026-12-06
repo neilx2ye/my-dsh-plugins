@@ -1,6 +1,6 @@
 {
   "name": "@local/shopify-graphql",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Governed Shopify Admin GraphQL for DeepSeek Harness: read queries run directly, mutations wait for side-panel approval, and executions can be saved as reusable tools.",

@@ -116,6 +116,7 @@ function readSettings(raw) {
     generate: source.generate !== false,
     codexBin: typeof source.codexBin === 'string' && source.codexBin.trim() !== '' ? source.codexBin.trim() : 'codex',
     generateTimeoutMs: positiveInteger(source.generateTimeoutMs, 300_000, 'generateTimeoutMs'),
+    maxConcurrentGenerations: positiveInteger(source.maxConcurrentGenerations, 3, 'maxConcurrentGenerations'),
     maxBytes: positiveInteger(source.maxBytes, 25 * 1024 * 1024, 'maxBytes'),
     sandbox: typeof source.sandbox === 'string' && source.sandbox.trim() !== '' ? source.sandbox.trim() : 'workspace-write',
     size: typeof source.size === 'string' && source.size.trim() !== '' ? source.size.trim() : '1024x1024',
@@ -332,6 +333,19 @@ export function apply(ctx, config) {
    * @returns the effective proxy URL.
    */
   async function prepareProxy() {
+    // Concurrent runs share one bridge; a second caller waits for the first
+    // setup instead of starting and then stopping a rival bridge.
+    if (proxySetup !== undefined) return proxySetup;
+    proxySetup = prepareProxyOnce();
+    try {
+      return await proxySetup;
+    } finally {
+      proxySetup = undefined;
+    }
+  }
+
+  /** Build or reuse the SOCKS-to-HTTP bridge (single-flight body). */
+  async function prepareProxyOnce() {
     if (!isSocksProxy(activeProxy)) {
       if (bridge !== undefined) {
         bridge.stop();
@@ -352,8 +366,14 @@ export function apply(ctx, config) {
     bridgeSocks = activeProxy;
     return effectiveProxy;
   }
-  /** One generation at a time; shared by the panel and the tool. */
-  let generation;
+  /** Per-project generation tails: distinct projects run in parallel. */
+  const generationTails = new Map();
+  /** Generation slots in use across every project. */
+  let activeGenerations = 0;
+  /** Callers queued for a free generation slot. */
+  const generationWaiters = [];
+  /** Single-flight gate for proxy preparation. */
+  let proxySetup;
   /** One managed app-server for account state and login. */
   let appServer;
   /** Last reported login state for the panel. */
@@ -1128,6 +1148,43 @@ export function apply(ctx, config) {
   }
 
   /**
+   * Queue one task behind earlier tasks for the same project key. Distinct
+   * keys run concurrently; a rejected task never blocks the next one.
+   * @param key - project directory.
+   * @param task - work to run once the project is free.
+   * @returns the task result.
+   */
+  function serializeByProject(key, task) {
+    const prior = generationTails.get(key) ?? Promise.resolve();
+    const result = prior.then(() => task());
+    const tail = result.then(
+      () => {},
+      () => {},
+    );
+    generationTails.set(key, tail);
+    void tail.then(() => {
+      if (generationTails.get(key) === tail) generationTails.delete(key);
+    });
+    return result;
+  }
+
+  /** Take a generation slot, waiting while the configured cap is reached. */
+  async function acquireGenerationSlot() {
+    if (activeGenerations < settings.maxConcurrentGenerations) {
+      activeGenerations += 1;
+      return;
+    }
+    await new Promise((resolve) => generationWaiters.push(resolve));
+  }
+
+  /** Hand the slot straight to the next waiter, or release it. */
+  function releaseGenerationSlot() {
+    const next = generationWaiters.shift();
+    if (next === undefined) activeGenerations -= 1;
+    else next();
+  }
+
+  /**
    * Run the local Codex CLI once inside the Session project and return the
    * images it wrote there.
    * @param options.prompt - image request.
@@ -1143,7 +1200,6 @@ export function apply(ctx, config) {
     }
     if (typeof prompt !== 'string' || prompt.trim() === '') throw new Error('prompt must be a non-empty string');
     if (prompt.length > MAX_PROMPT_LENGTH) throw new Error(`prompt must not exceed ${MAX_PROMPT_LENGTH} characters`);
-    if (generation !== undefined) throw new Error('a Codex CLI generation is already running');
     const project = projectOf(session);
     if (project === undefined) throw new Error('Codex image generation needs an open Session with a project directory');
     // Editing keeps the source canvas by default: an omitted size must not
@@ -1157,7 +1213,7 @@ export function apply(ctx, config) {
           : sizeText(sourceDimensions);
     const target = parseSizeText(requestedSize);
     const promptSize = target === undefined ? requestedSize : sizeText(snapImageSize(target.width, target.height));
-    generation = (async () => {
+    const runGeneration = async () => {
       await prepareProxy();
       await project.store.ensure();
       await ensureCodexHome(settings.codexHome);
@@ -1242,12 +1298,18 @@ export function apply(ctx, config) {
         resizeWarning: resizeWarning.trim(),
         output,
       };
-    })();
-    try {
-      return await generation;
-    } finally {
-      generation = undefined;
-    }
+    };
+    // Same project waits its turn (the before/after snapshot diff would
+    // otherwise claim a rival run's file); different projects run in parallel.
+    return serializeByProject(project.cwd, async () => {
+      await acquireGenerationSlot();
+      try {
+        if (signal?.aborted === true) throw new Error('generation was cancelled before it started');
+        return await runGeneration();
+      } finally {
+        releaseGenerationSlot();
+      }
+    });
   }
 
   /**

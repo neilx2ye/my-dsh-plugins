@@ -9,7 +9,7 @@ import { AppError } from './errors.js'
 import { byteLength } from './util.js'
 
 /** Chinese labels for common Shopify mutation root fields. */
-const MUTATION_LABELS = {
+export const MUTATION_LABELS = {
   orderUpdate: '修改订单',
   orderCancel: '取消订单',
   orderClose: '关闭订单',
@@ -73,6 +73,32 @@ const MUTATION_LABELS = {
   deliveryProfileUpdate: '修改配送方案',
   deliveryProfileRemove: '删除配送方案',
   appUninstall: '卸载应用',
+}
+
+/**
+ * Group a mutation root field by its Admin API family. Prefixes are checked
+ * longest-first so orderEdit* stays with orderEdit rather than order.
+ * @param name - mutation root field.
+ * @returns stable group key used by the policy picker.
+ */
+const MUTATION_GROUP_PREFIXES = [
+  'draftOrder', 'orderEdit', 'order', 'productVariant', 'product', 'inventory',
+  'discount', 'customer', 'fulfillment', 'refund', 'return', 'collection',
+  'metafield', 'metaobject', 'file', 'page', 'blog', 'article', 'menu',
+  'theme', 'market', 'delivery', 'shipping', 'payment', 'subscription',
+  'giftCard', 'company', 'catalog', 'webhook', 'location', 'priceList',
+  'checkout', 'cart', 'app', 'shop', 'storefront',
+].sort((first, second) => second.length - first.length)
+
+/**
+ * @param name - mutation root field.
+ * @returns group key, or "other".
+ */
+export function mutationGroup(name) {
+  for (const prefix of MUTATION_GROUP_PREFIXES) {
+    if (name === prefix || (name.startsWith(prefix) && /[A-Z]/.test(name[prefix.length] ?? ''))) return prefix
+  }
+  return 'other'
 }
 
 /** Chinese labels for common query root fields. */

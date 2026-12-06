@@ -6,6 +6,7 @@ import test from 'node:test'
 import { HistoryStore } from '../lib/history.js'
 import { createPendingManager } from '../lib/pending.js'
 import { createRunner } from '../lib/runner.js'
+import { savePolicy } from '../lib/policy.js'
 
 const QUERY = 'query Shop { shop { name } }'
 const MUTATION = 'mutation Add($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { node { id } userErrors { message } } }'
@@ -106,6 +107,45 @@ test('read-only policy blocks mutations before token resolution', async () => {
   const { mkdir, writeFile } = await import('node:fs/promises')
   await mkdir(path.join(stateDir, 'policies'), { recursive: true })
   await writeFile(path.join(stateDir, 'policies', 's1.yaml'), 'readOnly: true\n')
+  await assert.rejects(
+    runner.run({ storeId: 's1', document: MUTATION, variables: { id: 'gid://shopify/Order/1', tags: ['x'] } }),
+    error => error.code === 'policy_read_only',
+  )
+})
+
+
+test('an explicitly listed mutation endpoint executes without approval', async () => {
+  const { runner, pending, calls, history, stateDir } = await harness()
+  await savePolicy({ stateDir, storeId: 's1', document: { autoApproveRootFields: ['tagsAdd'] } })
+  const result = await runner.run({
+    storeId: 's1',
+    document: MUTATION,
+    variables: { id: 'gid://shopify/Order/1', tags: ['x'] },
+  })
+  assert.equal(result.status, 'ok')
+  assert.equal(result.decision, 'auto-approved')
+  assert.equal(pending.list().length, 0)
+  assert.equal(calls[0].token, 'write-secret')
+  assert.equal(history.list()[0].decision, 'auto-approved')
+})
+
+test('a mixed document still waits for approval', async () => {
+  const { runner, pending, stateDir } = await harness()
+  await savePolicy({ stateDir, storeId: 's1', document: { autoApproveRootFields: ['tagsAdd'] } })
+  const running = runner.run({
+    storeId: 's1',
+    document: 'mutation { tagsAdd(id: "gid://shopify/Order/1", tags: ["x"]) { userErrors { message } } productUpdate(product: { id: "gid://shopify/Product/1" }) { userErrors { message } } }',
+  })
+  const request = await waitForPending(pending)
+  assert.equal(request.operationType, 'mutation')
+  pending.decide(request.id, 'reject')
+  const result = await running
+  assert.equal(result.status, 'rejected')
+})
+
+test('read-only policy still wins over an auto-approved endpoint', async () => {
+  const { runner, stateDir } = await harness()
+  await savePolicy({ stateDir, storeId: 's1', document: { readOnly: true, autoApproveRootFields: ['tagsAdd'] } })
   await assert.rejects(
     runner.run({ storeId: 's1', document: MUTATION, variables: { id: 'gid://shopify/Order/1', tags: ['x'] } }),
     error => error.code === 'policy_read_only',

@@ -191,6 +191,7 @@ export function summarizeArticle(article) {
     updatedAt: article.updatedAt,
     ...(typeof article.sessionId === 'string' ? { sessionId: article.sessionId } : {}),
     ...(typeof article.identityName === 'string' ? { identityName: article.identityName } : {}),
+    ...(typeof article.notionPageId === 'string' ? { notionPageId: article.notionPageId } : {}),
   }
 }
 
@@ -217,6 +218,7 @@ export function parseArticle(raw) {
     ...(typeof raw.sessionId === 'string' && raw.sessionId !== '' ? { sessionId: raw.sessionId } : {}),
     ...(typeof raw.identityId === 'string' && raw.identityId !== '' ? { identityId: raw.identityId } : {}),
     ...(typeof raw.identityName === 'string' && raw.identityName !== '' ? { identityName: raw.identityName } : {}),
+    ...(typeof raw.notionPageId === 'string' && raw.notionPageId !== '' ? { notionPageId: raw.notionPageId } : {}),
     ...(normalizeChange(raw.pendingChange) === undefined ? {} : { pendingChange: normalizeChange(raw.pendingChange) }),
   }
 }
@@ -383,6 +385,8 @@ export function createArticleStore(options) {
       else if (typeof binding.identityId === 'string') next.identityId = binding.identityId
       if (binding.identityName === null) delete next.identityName
       else if (typeof binding.identityName === 'string') next.identityName = binding.identityName
+      if (binding.notionPageId === null) delete next.notionPageId
+      else if (typeof binding.notionPageId === 'string') next.notionPageId = binding.notionPageId
       if (binding.pendingChange === null) delete next.pendingChange
       cache.set(id, next)
       await serialize(id, () => persist(next))
@@ -397,6 +401,16 @@ export function createArticleStore(options) {
      */
     async setSession(id, sessionId) {
       return this.bind(id, { sessionId })
+    },
+
+    /**
+     * Record the Notion page an uploaded copy lives on.
+     * @param id - article id.
+     * @param pageId - Notion page id, or null to forget it.
+     * @returns the updated article or undefined.
+     */
+    async setNotionPage(id, pageId) {
+      return this.bind(id, { notionPageId: pageId })
     },
 
     /**

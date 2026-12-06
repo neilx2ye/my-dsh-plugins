@@ -8,17 +8,19 @@
  * execution lands in history and the audit trail; a successful execution can be
  * turned into a reusable tool from the panel.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { createPendingManager } from './lib/pending.js'
 import { createRunner } from './lib/runner.js'
+import { MUTATION_LABELS, mutationGroup } from './lib/graphql-doc.js'
 import { createSecrets } from './lib/secrets.js'
 import { HistoryStore } from './lib/history.js'
 import { SavedToolStore } from './lib/saved-tools.js'
 import { ShopifyAdminClient } from './lib/shopify.js'
-import { loadPolicy } from './lib/policy.js'
+import { loadPolicy, savePolicy } from './lib/policy.js'
 import { AppError, failureResponse, messageOf } from './lib/errors.js'
 import { truncate } from './lib/util.js'
 
@@ -114,6 +116,7 @@ function normalizeStores(storesInput, infisical, label) {
       provider: infisical === undefined ? 'local' : 'infisical',
       ref: `${prefix}_WRITE_TOKEN`,
       field: `${label}[${index}].writeToken`,
+      allowNone: true,
       infisical,
       service: 'shopify',
       key: 'ADMIN_ACCESS_TOKEN',
@@ -292,6 +295,12 @@ function readTokenSlot(value, defaults) {
  */
 function buildTokenSlot(value, defaults) {
   const provider = value.provider ?? defaults.provider
+  if (provider === 'none' && defaults.allowNone) {
+    if (value.ref !== undefined || value.service !== undefined || value.key !== undefined) {
+      throw new Error(`shopify-graphql: ${defaults.field} is disabled, so ref/service/key do not apply`)
+    }
+    return { provider: 'none' }
+  }
   if (provider === 'local') {
     if (value.service !== undefined || value.key !== undefined) {
       throw new Error(`shopify-graphql: ${defaults.field} uses the local provider, so service/key do not apply`)
@@ -315,7 +324,8 @@ function buildTokenSlot(value, defaults) {
     }
     return { provider: 'infisical', service, key }
   }
-  throw new Error(`shopify-graphql: ${defaults.field}.provider must be "local" or "infisical"`)
+  const providers = defaults.allowNone ? '"none", "local", or "infisical"' : '"local" or "infisical"'
+  throw new Error(`shopify-graphql: ${defaults.field}.provider must be ${providers}`)
 }
 
 /**
@@ -380,6 +390,8 @@ export async function apply(ctx, rawConfig) {
   }
   const secrets = createSecrets({ ctx, infisical: config.infisical })
   const client = new ShopifyAdminClient({ timeoutMs: config.fetchTimeoutMs })
+  /** @type {Map<string, {at:number,payload:object}>} */
+  const mutationCatalog = new Map()
   const history = new HistoryStore({
     file: path.join(config.stateDir, 'history.json'),
     auditFile: path.join(config.stateDir, 'audit.jsonl'),
@@ -485,9 +497,9 @@ export async function apply(ctx, rawConfig) {
    * The loader-level store list is never rewritten.
    * @returns when the file is written.
    */
-  async function writeRuntimeStores() {
-    const runtimeStores = config.stores
-      .filter(store => config.runtimeStoreIds.has(store.id))
+  async function writeRuntimeStores(stores, runtimeStoreIds, infisical) {
+    const runtimeStores = stores
+      .filter(store => runtimeStoreIds.has(store.id))
       .map(store => ({
         id: store.id,
         domain: store.domain,
@@ -498,10 +510,16 @@ export async function apply(ctx, rawConfig) {
       }))
     const document = {
       stores: runtimeStores,
-      ...(config.infisical === undefined ? {} : { infisical: config.infisical }),
+      ...(infisical === undefined ? {} : { infisical }),
     }
     await mkdir(path.dirname(config.storeFilePath), { recursive: true })
-    await writeFile(config.storeFilePath, stringifyYaml(document), 'utf8')
+    const temporary = `${config.storeFilePath}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, stringifyYaml(document), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+      await rename(temporary, config.storeFilePath)
+    } finally {
+      await unlink(temporary).catch(() => {})
+    }
   }
 
   /**
@@ -613,6 +631,15 @@ export async function apply(ctx, rawConfig) {
     }
   }, 'shopify-graphql: decide route')
 
+  registerRoute('/api/shopify-graphql/history-clear', ['POST'], async () => {
+    try {
+      const cleared = await history.clear()
+      return Response.json({ ok: true, cleared })
+    } catch (error) {
+      return failureResponse(error, 500)
+    }
+  }, 'shopify-graphql: history clear route')
+
   registerRoute('/api/shopify-graphql/history', ['GET'], async request => {
     try {
       const id = new URL(request.url).searchParams.get('id') ?? ''
@@ -682,15 +709,22 @@ export async function apply(ctx, rawConfig) {
     }
   }, 'shopify-graphql: invoke route')
 
-  registerRoute('/api/shopify-graphql/store', ['POST'], async request => {
+  // Store edits and Vault edits share a file and must not clobber one another.
+  let configEdits = Promise.resolve()
+  const serializedConfigEdit = handler => request => {
+    const result = configEdits.then(() => handler(request))
+    configEdits = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  registerRoute('/api/shopify-graphql/store', ['POST'], serializedConfigEdit(async request => {
     try {
       const body = await readJsonBody(request)
       if (body.action === 'add') {
-        const writeProvider = body.writeProvider === 'local'
-          ? 'local'
-          : body.writeProvider === 'infisical'
-            ? 'infisical'
-            : config.infisical === undefined ? 'local' : 'infisical'
+        const writeProvider = body.writeProvider ?? 'none'
+        if (!['none', 'local', 'infisical'].includes(writeProvider)) {
+          throw new AppError('invalid_write_provider', 'Write token provider must be none, local, or infisical.')
+        }
         const [candidate] = normalizeStores([{
           id: body.id,
           domain: body.domain,
@@ -702,10 +736,30 @@ export async function apply(ctx, rawConfig) {
         if (config.stores.some(store => store.id === candidate.id)) {
           throw new AppError('store_exists', `Store "${candidate.id}" is already configured.`)
         }
-        config.stores.push(candidate)
-        config.runtimeStoreIds.add(candidate.id)
-        await writeRuntimeStores()
+        const stores = [...config.stores, candidate]
+        const ids = new Set([...config.runtimeStoreIds, candidate.id])
+        await writeRuntimeStores(stores, ids, config.infisical)
+        config.stores = stores
+        config.runtimeStoreIds = ids
         registerMainTool()
+        return Response.json({ ok: true, store: storeSummary(candidate) })
+      }
+      if (body.action === 'enable-write') {
+        const id = typeof body.id === 'string' ? body.id : ''
+        const store = config.stores.find(row => row.id === id)
+        if (store === undefined) throw new AppError('store_not_found', 'Shopify store not found.')
+        if (!config.runtimeStoreIds.has(id)) throw new AppError('store_config_managed', 'This store comes from the bundle config; edit it there instead.')
+        if (store.writeToken.provider !== 'none') throw new AppError('write_already_enabled', 'This store already has a write token source.')
+        if (body.writeProvider !== 'infisical' && body.writeProvider !== 'local') {
+          throw new AppError('invalid_write_provider', 'Choose Infisical or the local credential store.')
+        }
+        if (body.writeProvider === 'infisical' && config.infisical === undefined) {
+          throw new AppError('infisical_not_configured', 'Save the Infisical connection before enabling this write token source.')
+        }
+        const [candidate] = normalizeStores([{ ...store, writeToken: { provider: body.writeProvider } }], config.infisical, 'stores')
+        const stores = config.stores.map(row => row.id === id ? candidate : row)
+        await writeRuntimeStores(stores, config.runtimeStoreIds, config.infisical)
+        config.stores = stores
         return Response.json({ ok: true, store: storeSummary(candidate) })
       }
       if (body.action === 'remove') {
@@ -715,40 +769,46 @@ export async function apply(ctx, rawConfig) {
         }
         const index = config.stores.findIndex(store => store.id === id)
         if (index < 0) throw new AppError('store_not_found', `Store "${id}" is not configured.`)
-        config.stores.splice(index, 1)
-        config.runtimeStoreIds.delete(id)
-        await writeRuntimeStores()
+        const stores = config.stores.filter(store => store.id !== id)
+        const ids = new Set(config.runtimeStoreIds)
+        ids.delete(id)
+        await writeRuntimeStores(stores, ids, config.infisical)
+        config.stores = stores
+        config.runtimeStoreIds = ids
         registerMainTool()
         return Response.json({ ok: true })
       }
-      throw new AppError('invalid_action', 'action must be "add" or "remove".')
+      throw new AppError('invalid_action', 'action must be "add", "enable-write", or "remove".')
     } catch (error) {
       return failureResponse(error)
     }
-  }, 'shopify-graphql: store route')
+  }), 'shopify-graphql: store route')
 
-  registerRoute('/api/shopify-graphql/infisical', ['POST'], async request => {
+  registerRoute('/api/shopify-graphql/infisical', ['POST'], serializedConfigEdit(async request => {
     try {
       const body = await readJsonBody(request)
       if (body.action !== undefined && body.action !== 'save' && body.action !== 'clear') {
         throw new AppError('invalid_action', 'action must be "save" or "clear".')
       }
       if (body.action === 'clear') {
+        if (config.stores.some(store => store.readToken.provider === 'infisical' || store.writeToken.provider === 'infisical')) {
+          throw new AppError('infisical_in_use', 'A configured store uses Infisical; the connection cannot be cleared.')
+        }
+        await writeRuntimeStores(config.stores, config.runtimeStoreIds, undefined)
         config.infisical = undefined
         secrets.setInfisical(undefined)
-        await writeRuntimeStores()
         return Response.json({ ok: true, infisical: null })
       }
       const { action: _action, ...fields } = body
       const next = readInfisicalConfig(fields)
+      await writeRuntimeStores(config.stores, config.runtimeStoreIds, next)
       config.infisical = next
       secrets.setInfisical(next)
-      await writeRuntimeStores()
       return Response.json({ ok: true, infisical: { ...next } })
     } catch (error) {
       return failureResponse(error)
     }
-  }, 'shopify-graphql: infisical route')
+  }), 'shopify-graphql: infisical route')
 
   registerRoute('/api/shopify-graphql/credential', ['POST'], async request => {
     try {
@@ -776,6 +836,9 @@ export async function apply(ctx, rawConfig) {
         throw new AppError('invalid_credential_kind', 'kind must be "read", "write", "infisical-id", or "infisical-secret".')
       }
       const slot = kind === 'read' ? store.readToken : store.writeToken
+      if (slot.provider === 'none') {
+        throw new AppError('write_not_enabled', 'Enable a write token source for this store first.')
+      }
       if (slot.provider !== 'local') {
         throw new AppError('credential_external', 'This token is managed by Infisical; update it there instead.')
       }
@@ -794,8 +857,55 @@ export async function apply(ctx, rawConfig) {
     }
   }, 'shopify-graphql: credential route')
 
-  registerRoute('/api/shopify-graphql/policy', ['GET'], async request => {
+  registerRoute('/api/shopify-graphql/mutations', ['GET'], async request => {
     try {
+      const store = runner.resolveStore(new URL(request.url).searchParams.get('storeId') ?? undefined)
+      const cacheKey = `${store.id}:${store.apiVersion}`
+      const cached = mutationCatalog.get(cacheKey)
+      if (cached !== undefined && Date.now() - cached.at < 10 * 60_000) return Response.json(cached.payload)
+      const token = await secrets.resolve(store, 'read')
+      if (token === undefined) {
+        throw new AppError('secret_missing', `Store "${store.id}" has no read token; add one before choosing mutation endpoints.`)
+      }
+      const result = await client.execute({
+        domain: store.domain,
+        apiVersion: store.apiVersion,
+        token,
+        document: 'query AdminMutationEndpoints { __schema { mutationType { fields { name description } } } }',
+      })
+      if (result.errors.length > 0) {
+        throw new AppError('schema_unavailable', `Shopify rejected the mutation catalog query: ${result.errors[0].message}`)
+      }
+      const rawFields = result.data?.__schema?.mutationType?.fields
+      if (!Array.isArray(rawFields)) throw new AppError('schema_unavailable', 'The Admin API returned no mutation fields.')
+      const fields = rawFields
+        .filter(field => typeof field?.name === 'string')
+        .map(field => ({
+          name: field.name,
+          label: MUTATION_LABELS[field.name] ?? '',
+          group: mutationGroup(field.name),
+          description: typeof field.description === 'string' ? field.description.slice(0, 400) : '',
+        }))
+        .sort((first, second) => first.name.localeCompare(second.name))
+      const payload = { storeId: store.id, apiVersion: store.apiVersion, count: fields.length, fields, fetchedAt: new Date().toISOString() }
+      mutationCatalog.set(cacheKey, { at: Date.now(), payload })
+      return Response.json(payload)
+    } catch (error) {
+      return failureResponse(error, error instanceof AppError && error.code === 'secret_missing' ? 400 : 502)
+    }
+  }, 'shopify-graphql: mutation catalog route')
+
+  registerRoute('/api/shopify-graphql/policy', ['GET', 'POST'], async request => {
+    try {
+      if (request.method === 'POST') {
+        const body = await readJsonBody(request)
+        const store = runner.resolveStore(body.storeId)
+        if (body.policy === null || typeof body.policy !== 'object' || Array.isArray(body.policy)) {
+          throw new AppError('policy_invalid', 'policy must be an object.')
+        }
+        const saved = await savePolicy({ stateDir: config.stateDir, storeId: store.id, document: body.policy })
+        return Response.json({ storeId: store.id, ...saved })
+      }
       const storeId = new URL(request.url).searchParams.get('storeId') ?? undefined
       const store = runner.resolveStore(storeId)
       const loaded = await loadPolicy({ stateDir: config.stateDir, storeId: store.id })

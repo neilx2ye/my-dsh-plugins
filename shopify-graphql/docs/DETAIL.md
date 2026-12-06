@@ -57,9 +57,11 @@ The plugin adds a persistent **Shopify** tab to the right sidebar. It polls the 
 - **Pending** — the summary, risk chips, resources, variables, selected field tree, and raw GraphQL. Approve or reject here. The agent's tool call waits for this decision.
 - **History** — the last 200 executions with decision, status, duration, document, variables, and result. Any executed request can be saved as a tool.
 - **Tools** — saved tools; enable, disable, delete, or invoke one manually with parameters.
-- **Settings** — add or remove stores, configure Infisical, edit the two token slots, and inspect the effective policy.
+- **Settings** — select or add a store and enter its read token. Switch to write access, store policy, or management for other tasks. Policy edits stay within the selected store; the optional Infisical connection is shared within the current DSH account.
 
-When a new mutation arrives, the panel opens and switches to Pending.
+Use **Clear history** at the top of the History view to delete every stored execution; the audit trail is kept, and saved tools are unaffected.
+
+When a new mutation arrives, the Shopify panel opens and the Pending count updates. Open the request to review its summary and variables before deciding.
 
 ## Tokens
 
@@ -85,13 +87,15 @@ After an execution, open **History**, select the entry, and use **Save as tool**
 
 ## Policy
 
-`<stateDir>/policies/<storeId>.yaml`:
+Edit policy in the panel's **Store policy** section; it writes `<stateDir>/policies/<storeId>.yaml` and applies immediately. The endpoint picker loads the store's live Admin API mutation catalog; you can also add a root field manually. `autoApproveRootFields` skips the approval panel for exactly those endpoints. A multi-root document needs every root field listed. Read-only and blocked fields still win, the write token is still required, and history records `direct (policy)`. The file remains editable by hand:
 
 ```yaml
 readOnly: false
 blockedRootFields:
   - appUninstall
   - shopifyPaymentsPayout
+autoApproveRootFields:
+  - tagsAdd
 limits:
   maxDocumentBytes: 65536
   maxVariablesBytes: 65536

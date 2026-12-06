@@ -53,6 +53,20 @@ export class HistoryStore {
   }
 
   /**
+   * Remove every stored history entry. The append-only audit file is kept.
+   * @returns the number of removed entries.
+   */
+  async clear() {
+    const removed = this.entries.length
+    this.entries = []
+    this.queue = this.queue
+      .then(() => writeJsonAtomic(this.file, []))
+      .catch(() => undefined)
+    await this.queue
+    return removed
+  }
+
+  /**
    * List compact entries for the panel.
    * @returns summaries without documents or results.
    */

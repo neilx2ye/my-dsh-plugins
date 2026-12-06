@@ -38,6 +38,8 @@ import {
 import { createChatStore } from './lib/chats.js'
 import { createVersionStore } from './lib/git.js'
 import { createMediaStore, imageMime } from './lib/media.js'
+import { createNotionClient } from './lib/notion.js'
+import { createNotionPublisher, explainPublishError } from './lib/notion-publish.js'
 
 /** Exact Fetch routes all sit under this absolute path prefix. */
 const ROUTE = '/api/article-studio'
@@ -180,7 +182,30 @@ function parseConfig(raw) {
       })
     }
   }
+  const notionValue = value.notion !== null && typeof value.notion === 'object' && !Array.isArray(value.notion) ? value.notion : {}
+  const pick = (candidates) => {
+    for (const candidate of candidates) {
+      if (typeof candidate !== 'string') continue
+      const text = candidate.trim()
+      if (text === '') continue
+      if (text.startsWith('$') && text.length > 1 && typeof process.env[text.slice(1)] === 'string' && process.env[text.slice(1)].trim() !== '') {
+        return process.env[text.slice(1)].trim()
+      }
+      return text
+    }
+    return undefined
+  }
+  const notion = {
+    token: pick([notionValue.token, value.notionToken, process.env.NOTION_TOKEN, process.env.NOTION_API_KEY]) ?? '',
+    parentPageId: pick([notionValue.parentPageId, value.notionParentPageId, process.env.NOTION_PARENT_PAGE_ID]) ?? '',
+    databaseId: pick([notionValue.databaseId, value.notionDatabaseId, process.env.NOTION_DATABASE_ID]) ?? '',
+    databaseTitle: pick([notionValue.databaseTitle]) ?? 'Article Studio',
+    autoCreate: notionValue.autoCreate !== false,
+    apiBase: pick([notionValue.apiBase, process.env.NOTION_API_BASE]),
+    timeoutMs: Number.isSafeInteger(notionValue.timeoutMs) && notionValue.timeoutMs >= 1000 ? Math.min(notionValue.timeoutMs, 120_000) : 30_000,
+  }
   return {
+    notion,
     dataDir: typeof value.dataDir === 'string' && value.dataDir.trim() !== '' ? value.dataDir.trim() : undefined,
     cwd: typeof value.cwd === 'string' && value.cwd.trim() !== '' ? resolve(value.cwd.trim()) : undefined,
     agentPreset: typeof value.agentPreset === 'string' && value.agentPreset.trim() !== '' ? value.agentPreset.trim() : 'scribe',
@@ -203,12 +228,27 @@ function parseConfig(raw) {
  * @param ctx - Host plugin context.
  * @param rawConfig - Loader config for this row.
  */
-export function apply(ctx, rawConfig) {
+export function apply(ctx, rawConfig, dependencies = {}) {
   const config = parseConfig(rawConfig)
   const logger = ctx.logger
   const directory = dataHome(ctx, config.dataDir)
   const mediaDir = join(directory, 'media')
   const media = createMediaStore(mediaDir)
+  const notionClient = dependencies.notionClient ?? createNotionClient({
+    token: config.notion.token,
+    apiBase: config.notion.apiBase,
+    timeoutMs: config.notion.timeoutMs,
+    logger,
+  })
+  const publisher = createNotionPublisher({
+    client: notionClient,
+    databaseId: config.notion.databaseId,
+    parentPageId: config.notion.parentPageId,
+    databaseTitle: config.notion.databaseTitle,
+    autoCreate: config.notion.autoCreate,
+    media,
+    logger,
+  })
   const versions = createVersionStore({
     dir: join(directory, 'repo'),
     mediaDir,
@@ -229,6 +269,8 @@ export function apply(ctx, rawConfig) {
   const ownedSessions = new Set()
   /** Per-article serialization of ask requests. */
   const locks = new Map()
+  /** Article ids with an in-flight Notion upload. */
+  const notionUploads = new Set()
   /**
    * Installs the article tools on one Agent. The `agents` injection owns the
    * implementation; Session creation calls it because `agent/created` fires
@@ -990,6 +1032,7 @@ export function apply(ctx, rawConfig) {
       identity: { name: config.identityName, preset: config.agentPreset },
       identityPreset: config.identityPreset,
       git: config.git,
+      notion: publisher.status(),
       sessionIds: [...ownedSessions],
       stylePresets: Object.keys(STYLE_PRESETS),
     }
@@ -1288,6 +1331,36 @@ export function apply(ctx, rawConfig) {
         return json({ ok: true, accepted: result?.accepted === true })
       } catch (error) {
         return failure(409, 'cancel-failed', messageOf(error))
+      }
+    })
+
+    route(scope, '/notion-upload', 'notion upload route', async (body) => {
+      if (!isArticleId(body.id)) return failure(400, 'invalid-id', 'id must name one article')
+      const article = articles.get(body.id)
+      if (article === undefined) return failure(404, 'not-found', `no article "${body.id}"`)
+      if (notionUploads.has(article.id)) return failure(409, 'upload-busy', '这篇还在上传，请稍候')
+      notionUploads.add(article.id)
+      try {
+        const result = await publisher.publish(article)
+        const updated = await articles.setNotionPage(article.id, result.pageId) ?? article
+        void chats.append(article.id, {
+          role: 'tool',
+          tool: 'notice',
+          text: `${result.created ? '已上传到 Notion' : '已更新 Notion 页面'}：${result.url}`,
+        }).catch(() => undefined)
+        return json({
+          ok: true,
+          pageId: result.pageId,
+          url: result.url,
+          created: result.created,
+          article: updated,
+          ...roster(),
+        })
+      } catch (error) {
+        logger?.warn?.(`article-studio: Notion upload failed: ${messageOf(error)}`)
+        return failure(502, 'notion-upload-failed', explainPublishError(error))
+      } finally {
+        notionUploads.delete(article.id)
       }
     })
 

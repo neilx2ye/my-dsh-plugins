@@ -6,7 +6,7 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | --- | --- | --- | --- |
 | `artifacts/` | `@local/dsh-artifacts` | 0.2.2 | Artifacts as expandable cards in the chat plus a canvas panel: HTML, SVG, charts, Mermaid, Markdown, and code with versions and editing |
 | `command-runner/` | `@local/command-runner` | 0.2.0 | Floating, tabbed shell window in DSH Web: one command at a time — a new command stops the previous one, and closing the window leaves the current one running |
-| `codex-images/` | `@local/codex-images` | 0.1.5 | Project-scoped image gallery + `codex_image` tool, with an optional read-only public image server for per-image links (starts with the plugin, every clipboard action reports success or refusal) |
+| `codex-images/` | `@local/codex-images` | 0.1.6 | Project image gallery and Codex generation with cross-project concurrency and same-project queuing |
 | `codex-login/` | `@local/codex-login` | 0.1.0 | **Sign in ChatGPT / Codex** from Settings → Models, so the `openai-codex` route spends the subscription instead of an API key; the device-code flow runs on the Host, the page never sees the token |
 | `model-quota/` | `@local/model-quota` | 0.1.0 | Remaining ChatGPT / Codex subscription quota as a pill in the composer dock, with a click-through panel and automatic token renewal |
 | `git-explorer/` | `@local/git-explorer` | 0.5.2 | Git browser for the current workspace |
@@ -17,11 +17,11 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `system-usage/` | `@local/system-usage` | 1.1.0 | CPU, memory, and root-disk meter across the sidebar foot, with a hover readout and a click-to-refresh sample |
 | `workspace-upload/` | `@local/workspace-upload` | 0.3.0 | Upload files or whole folders into any workspace subfolder from the Files page, with live progress, replace/cancel prompts on name conflicts, and name-safe publishing |
 | `workspace-download/` | `@local/workspace-download` | 0.2.0 | Download a previewed file, any folder as ZIP (with an optional .git), or the whole workspace from the Files side panel, streamed by the Host |
-| `article-studio/` | `@local/article-studio` | 0.3.0 | A writing desk in the sidebar: articles with autosave and local git history, typography controls, inline images that stay editable in place (click to select, Delete to remove with undo, **图片源码** for the Markdown), a heading outline, and a writing partner summoned at the caret |
+| `article-studio/` | `@local/article-studio` | 0.4.0 | Writing desk with autosave, local Git history, inline images, a writing partner, and optional Notion publishing |
 | `cache-cleaner/` | `@local/cache-cleaner` | 0.1.1 | Settings page that reports and clears **archived** session logs, their projection checkpoints, and canvas artifacts across every DSH home on the machine; unarchived and live sessions are never deleted |
 | `feishu-bridge/` | `@local/feishu-bridge` | 0.1.2 | Talk to the Harness from Feishu over a WebSocket long connection: one durable Session per chat, streamed replies, no public callback URL |
 | `codex-fast-mode/` | `@local/codex-fast-mode` | 0.2.1 | Per-conversation Fast Mode switch shown when an OpenAI Codex model is selected; supports Web subpaths and requires DSH 0.2.2-rc.5 |
-| `shopify-graphql/` | `@local/shopify-graphql` | 0.1.0 | Shopify Admin GraphQL with per-user store configuration, read-only queries, and explicit approval for mutations |
+| `shopify-graphql/` | `@local/shopify-graphql` | 0.4.0 | Shopify Admin GraphQL with per-user store settings, write approval by default, and per-store policy controls |
 
 Each plugin is a plain npm package with a `dsh.bundle.patch` layer. Releases attach
 `npm pack` tarballs; DSH installs them straight from the release URL, so target devices
@@ -35,7 +35,7 @@ Open DSH Web → **Plugins** → **Add plugin** and paste one tarball URL per pl
 ```
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-dsh-artifacts-0.2.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-images-0.1.5.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-model-quota-0.1.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz
@@ -47,10 +47,10 @@ https://github.com/<owner>/<repo>/releases/download/v0.33.0/local-personal-agent
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-system-usage-1.1.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-upload-0.3.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-download-0.2.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-article-studio-0.3.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-article-studio-0.4.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-cache-cleaner-0.1.1.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mode-0.2.1.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-shopify-graphql-0.1.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
 ```
 
 After each install click **Enable now**, then restart `dsh web` when the profile has no HMR.
@@ -61,7 +61,7 @@ CLI equivalent:
 dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-dsh-artifacts-0.2.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-images-0.1.5.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-model-quota-0.1.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz \
@@ -73,10 +73,10 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-system-usage-1.1.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-upload-0.3.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-download-0.2.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-article-studio-0.3.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-article-studio-0.4.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-cache-cleaner-0.1.1.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mode-0.2.1.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-shopify-graphql-0.1.0.tgz
+  https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
 ```
 
 Installing only records the dependency. To load a bundle, click **Enable now**, or append its

@@ -65,7 +65,8 @@ patch to change them.
 | `generate` | `true` | Allow the Codex CLI generation action |
 | `codexBin` | `codex` | Codex executable |
 | `sandbox` | `workspace-write` | Fallback sandbox for `codex exec -s`; a live Session's own policy mode takes precedence |
-| `generateTimeoutMs` | `300000` | Generation wall-clock limit |
+| `generateTimeoutMs` | `300000` | Wall-clock limit for one `codex exec` run (queue wait excluded) |
+| `maxConcurrentGenerations` | `3` | Generations allowed to run at once across projects; extra calls queue instead of failing. Runs never overlap inside the same project directory |
 | `proxy` | empty | Network proxy for every Codex process, e.g. `socks5h://127.0.0.1:1080`; the account panel can also save and test it. SOCKS is bridged to a loopback HTTP proxy automatically |
 | `maxBytes` | `26214400` | Largest servable image |
 | `size` | `1024x1024` | Default requested size for generation; `edit` defaults to the source image's own pixel size |

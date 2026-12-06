@@ -6,7 +6,7 @@
  */
 import { analyzeDocument } from './graphql-doc.js'
 import { AppError } from './errors.js'
-import { checkPolicy, loadPolicy } from './policy.js'
+import { checkPolicy, isAutoApproved, loadPolicy } from './policy.js'
 import { byteLength, hashJson, nowIso, sha256 } from './util.js'
 
 /** Decision labels recorded in history. */
@@ -80,6 +80,7 @@ export function createRunner(options) {
       variablesBytes,
     })
 
+    const autoApprove = !manual && isAutoApproved(policyFile.policy, analysis.operationType, analysis.rootFields)
     const tokenKind = analysis.operationType === 'query' ? 'read' : 'write'
     const token = await secrets.resolve(store, tokenKind)
     if (token === undefined) {
@@ -92,9 +93,9 @@ export function createRunner(options) {
 
     /** @type {object | undefined} */
     let pendingRecord
-    let decision = manual ? 'manual' : 'auto'
+    let decision = manual ? 'manual' : autoApprove ? 'auto-approved' : 'auto'
 
-    if (analysis.operationType === 'mutation' && !manual) {
+    if (analysis.operationType === 'mutation' && !manual && !autoApprove) {
       pendingRecord = pending.create({
         storeId: store.id,
         operationType: analysis.operationType,
@@ -182,7 +183,7 @@ export function createRunner(options) {
         variablesHash,
         decision,
         decidedAt: pendingRecord?.decidedAt,
-        decidedBy: pendingRecord?.decidedBy,
+        decidedBy: autoApprove ? 'policy' : pendingRecord?.decidedBy,
         status: 'error',
         durationMs: Date.now() - startedAt,
         error: error?.message ?? String(error),
@@ -213,7 +214,7 @@ export function createRunner(options) {
       variablesHash,
       decision,
       decidedAt: pendingRecord?.decidedAt,
-      decidedBy: pendingRecord?.decidedBy,
+      decidedBy: autoApprove ? 'policy' : pendingRecord?.decidedBy,
       status,
       durationMs: Date.now() - startedAt,
       result: execution.data,
@@ -272,6 +273,7 @@ export function createRunner(options) {
  */
 function tokenErrorMessage(store, kind) {
   const slot = kind === 'read' ? store.readToken : store.writeToken
+  if (slot.provider === 'none') return `Writes are not enabled for store "${store.id}".`
   return slot.provider === 'infisical'
     ? `Store "${store.id}" could not resolve its ${kind} token from Infisical (${slot.service}/${slot.key}).`
     : `Store "${store.id}" has no ${kind} token configured (local reference ${slot.ref}).`

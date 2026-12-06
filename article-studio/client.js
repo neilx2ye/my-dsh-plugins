@@ -161,6 +161,13 @@ window.__ModuleLoader__.load({
       noIdentities: 'No identity yet — create one under 身份.',
       versions: 'Version history',
       versionsEmpty: 'No versions yet. The next autosave writes one.',
+      notionUpload: 'Upload to Notion',
+      notionUpdate: 'Update Notion page',
+      notionUploading: 'Uploading to Notion…',
+      notionUploaded: 'Uploaded to Notion',
+      notionUpdated: 'Notion page updated',
+      notionOpen: 'Open in Notion',
+      notionUploadFailed: 'Notion upload failed',
       restore: 'Restore',
       working: 'Working…',
       polishAction: 'Polish selection',
@@ -304,6 +311,13 @@ window.__ModuleLoader__.load({
       noIdentities: '还没有身份，去左侧「身份」建一个。',
       versions: '版本历史',
       versionsEmpty: '还没有版本记录，下一次自动保存会生成第一条。',
+      notionUpload: '上传到 Notion',
+      notionUpdate: '更新 Notion 页面',
+      notionUploading: '正在上传到 Notion…',
+      notionUploaded: '已上传到 Notion',
+      notionUpdated: '已更新 Notion 页面',
+      notionOpen: '在 Notion 中打开',
+      notionUploadFailed: 'Notion 上传失败',
       restore: '恢复',
       working: '正在处理…',
       polishAction: '润色选段',
@@ -442,6 +456,7 @@ window.__ModuleLoader__.load({
         outline: ['M3 3.5 H13', 'M6 6.5 H13', 'M6 9.5 H13', 'M3 12.5 H13'],
         picture: ['M2.5 3.2 H13.5 V12.8 H2.5 Z', 'M3 11 L6.3 7.8 L8.7 10.2 L10.2 8.7 L13.5 12'],
         doc: ['M4 2.2 H9.2 L12 5 V13.8 H4 Z', 'M9.2 2.2 V5 H12', 'M6 8 H10', 'M6 10.6 H10'],
+        cloud: ['M4.4 12.2 A2.6 2.6 0 0 1 4.7 7.1 A3.5 3.5 0 0 1 11.4 7.3 A2.4 2.4 0 0 1 11.5 12.2 Z', 'M8 10.6 V6.4', 'M6.3 8.1 L8 6.4 L9.7 8.1'],
         search: ['M7.2 12.4 A5.2 5.2 0 1 0 7.2 2 A5.2 5.2 0 0 0 7.2 12.4 Z', 'M11.2 11.2 L14 14'],
       }
       const dots = {
@@ -1225,6 +1240,8 @@ window.__ModuleLoader__.load({
 .as-banner{display:flex;align-items:center;gap:10px;padding:9px 22px;background:color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12px;color:var(--dsw-alias-label-primary);flex-wrap:wrap}
 .as-banner[data-tone="error"]{background:rgba(209,67,67,.12)}
 .as-error{display:flex;align-items:center;gap:12px;padding:8px 18px;color:var(--dsw-alias-state-error-primary);font-size:12px;overflow-wrap:anywhere}
+.as-notice{display:flex;align-items:center;gap:12px;padding:8px 18px;color:var(--dsw-alias-label-secondary);font-size:12px;overflow-wrap:anywhere}
+.as-notice a{color:var(--dsw-alias-brand-primary);text-decoration:none}
 .as-empty-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--dsw-alias-label-secondary);text-align:center;padding:32px}
 .as-empty-icon{display:inline-flex;color:var(--dsw-alias-label-secondary);opacity:.5}
 .as-empty-main h2{margin:0;font-size:16px;color:var(--dsw-alias-label-primary);font-weight:600}
@@ -1374,7 +1391,7 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
     function Panel(props) {
       const ctx = props.stopContext
       const tr = props.tr
-      const [roster, setRoster] = React.useState({ articles: [], identity: { name: '' }, sessionIds: [], stylePresets: [] })
+      const [roster, setRoster] = React.useState({ articles: [], identity: { name: '' }, sessionIds: [], stylePresets: [], notion: null })
       const [doc, setDoc] = React.useState(null)
       const [text, setText] = React.useState('')
       const [title, setTitle] = React.useState('')
@@ -1432,6 +1449,9 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
       const [versions, setVersions] = React.useState([])
       const [versionsLoading, setVersionsLoading] = React.useState(false)
       const [versionPreview, setVersionPreview] = React.useState(null)
+      const [notionUploading, setNotionUploading] = React.useState(false)
+      /** Transient success line: `{ text, url? }`. */
+      const [notice, setNotice] = React.useState(null)
 
       const editorRef = React.useRef(null)
       const titleInputRef = React.useRef(null)
@@ -1447,6 +1467,7 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
       const pollingRef = React.useRef(false)
       const mountedRef = React.useRef(true)
       const resetTimer = React.useRef(null)
+      const noticeTimer = React.useRef(null)
       /** Edit generation: a late save must not clear a newer unsaved change. */
       const editSeq = React.useRef(0)
       /** Save responses are serialized so an older one cannot win. */
@@ -1463,6 +1484,7 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
           saveTimer.current = null
         }
         if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+        if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
         // Leaving the page must not drop the last keystrokes: a revision-checked
         // save cannot overwrite an agent edit that arrived meanwhile.
         const current = docRef.current
@@ -1572,6 +1594,7 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
           identity: data.identity ?? { name: '' },
           sessionIds: Array.isArray(data.sessionIds) ? data.sessionIds : [],
           stylePresets: Array.isArray(data.stylePresets) ? data.stylePresets : STYLE_PRESETS,
+          notion: data.notion ?? null,
         })
         if (typeof props.onSessions === 'function') props.onSessions(data.sessionIds ?? [])
       }
@@ -2106,6 +2129,72 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
         }
       }
 
+      /** Show a transient confirmation line below the toolbar. */
+      const showNotice = (value, ttl = 6000) => {
+        setNotice(value)
+        if (noticeTimer.current !== null) clearTimeout(noticeTimer.current)
+        noticeTimer.current = ttl > 0
+          ? setTimeout(() => {
+            if (mountedRef.current) setNotice(null)
+          }, ttl)
+          : null
+      }
+
+      /** Save the draft, then upload or refresh its Notion copy. */
+      const uploadToNotion = async () => {
+        const current = docRef.current
+        if (current === null || notionUploading) return
+        if (conflictRef.current) {
+          setError(tr('conflictShort'))
+          return
+        }
+        if (dirtyRef.current) {
+          await saveNow()
+          if (dirtyRef.current) {
+            setError(tr('finishDraft'))
+            return
+          }
+        }
+        const target = docRef.current
+        if (target === null) return
+        setOverflowMenu(null)
+        setNotionUploading(true)
+        setError('')
+        showNotice({ text: tr('notionUploading') }, 0)
+        try {
+          const { data } = await post('notion-upload', { id: target.id })
+          if (!mountedRef.current || docRef.current?.id !== target.id) {
+            if (mountedRef.current) setNotice(null)
+            return
+          }
+          if (!data.ok) {
+            setNotice(null)
+            setError(data.message ?? tr('notionUploadFailed'))
+            return
+          }
+          applyRoster(data)
+          if (data.article) {
+            // Only the page binding came back from the upload. Never replace
+            // the canvas: the writer may have typed while the upload ran.
+            const latest = docRef.current
+            if (latest !== null && latest.id === target.id) {
+              const merged = { ...latest, notionPageId: data.article.notionPageId }
+              docRef.current = merged
+              setDoc(merged)
+            }
+          }
+          showNotice({
+            text: data.created ? tr('notionUploaded') : tr('notionUpdated'),
+            ...(typeof data.url === 'string' && data.url !== '' ? { url: data.url } : {}),
+          })
+        } catch (failure) {
+          setNotice(null)
+          setError(messageOf(failure))
+        } finally {
+          if (mountedRef.current) setNotionUploading(false)
+        }
+      }
+
       const openHistory = async () => {
         setPopover(null)
         setOverflowMenu(null)
@@ -2494,6 +2583,12 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
         error !== '' ? h('div', { className: 'as-error', role: 'alert' },
           h('span', null, error),
           status === 'error' && dirty && conflict === null ? h('button', { type: 'button', className: 'as-btn', onClick: () => void saveNow() }, tr('retry')) : null,
+        ) : null,
+        notice !== null ? h('div', { className: 'as-notice', role: 'status' },
+          h('span', null, notice.text),
+          typeof notice.url === 'string' && notice.url !== ''
+            ? h('a', { href: notice.url, target: '_blank', rel: 'noreferrer noopener' }, tr('notionOpen'))
+            : null,
         ) : null,
         conflict !== null
           ? h(
@@ -2993,7 +3088,21 @@ body[data-ds-dark-theme] .as-seg-btn[data-active="true"]{background:color-mix(in
         overflowMenu !== null && doc !== null
           ? h(
               Menu,
-              { rect: overflowMenu.rect, width: 188, label: tr('more'), onClose: () => setOverflowMenu(null) },
+              { rect: overflowMenu.rect, width: 208, label: tr('more'), onClose: () => setOverflowMenu(null) },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'as-menu-row',
+                  disabled: notionUploading,
+                  onClick: () => {
+                    setOverflowMenu(null)
+                    void uploadToNotion()
+                  },
+                },
+                h(Icon, { name: 'cloud', size: 13 }),
+                h('span', { className: 'as-menu-name' }, tr(notionUploading ? 'notionUploading' : doc.notionPageId ? 'notionUpdate' : 'notionUpload')),
+              ),
               roster.git === false
                 ? null
                 : h(

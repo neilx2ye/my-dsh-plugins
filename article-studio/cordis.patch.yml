@@ -29,6 +29,15 @@
         # Autosave history: one local git repository per profile.
         git: true
         gitCommitDelayMs: 2500
+        # Optional one-click "上传到 Notion". Local JSON stays the source of
+        # truth; this only creates or replaces a page when asked. Without a
+        # token the menu action explains what is missing.
+        notion:
+          token: ''
+          parentPageId: ''
+          databaseId: ''
+          databaseTitle: Article Studio
+          autoCreate: true
         # Optional working directory for the writing Sessions. Omit to use the
         # profile's default working directory.
         # cwd: /root/默认工作区

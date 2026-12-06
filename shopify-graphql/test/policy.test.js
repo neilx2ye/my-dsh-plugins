@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { checkPolicy, defaultPolicy, loadPolicy, validatePolicy } from '../lib/policy.js'
+import { checkPolicy, defaultPolicy, isAutoApproved, loadPolicy, savePolicy, validatePolicy } from '../lib/policy.js'
 
 async function stateDir() {
   return mkdtemp(path.join(tmpdir(), 'shopify-graphql-policy-'))
@@ -72,5 +72,49 @@ test('blocked root fields and limits are enforced', () => {
       variablesBytes: 2,
     }),
     error => error.code === 'policy_limit_document',
+  )
+})
+
+test('savePolicy writes a validated file atomically', async () => {
+  const dir = await stateDir()
+  const saved = await savePolicy({
+    stateDir: dir,
+    storeId: 's1',
+    document: {
+      readOnly: true,
+      blockedRootFields: ['appUninstall', 'appUninstall', 'shopifyPaymentsPayout'],
+      limits: { maxDocumentBytes: 2048, maxVariablesBytes: 4096, approvalTimeoutMs: 120_000 },
+    },
+  })
+  assert.equal(saved.exists, true)
+  assert.deepEqual(saved.policy.blockedRootFields, ['appUninstall', 'shopifyPaymentsPayout'])
+  const loaded = await loadPolicy({ stateDir: dir, storeId: 's1' })
+  assert.deepEqual(loaded.policy, saved.policy)
+  assert.equal(loaded.hash, saved.hash)
+})
+
+test('an invalid save leaves the previous policy untouched', async () => {
+  const dir = await stateDir()
+  await savePolicy({ stateDir: dir, storeId: 's1', document: { readOnly: false } })
+  await assert.rejects(
+    savePolicy({ stateDir: dir, storeId: 's1', document: { requiresApproval: true } }),
+    error => error.code === 'policy_invalid',
+  )
+  const loaded = await loadPolicy({ stateDir: dir, storeId: 's1' })
+  assert.equal(loaded.policy.readOnly, false)
+  assert.deepEqual(loaded.policy.blockedRootFields, [])
+})
+
+
+test('auto-approved root fields are validated and matched as a whole document', () => {
+  const policy = validatePolicy({ autoApproveRootFields: ['tagsAdd', 'tagsAdd', ' productUpdate '] })
+  assert.deepEqual(policy.autoApproveRootFields, ['tagsAdd', 'productUpdate'])
+  assert.equal(isAutoApproved(policy, 'mutation', ['tagsAdd']), true)
+  assert.equal(isAutoApproved(policy, 'mutation', ['tagsAdd', 'productUpdate']), true)
+  assert.equal(isAutoApproved(policy, 'mutation', ['tagsAdd', 'orderCancel']), false)
+  assert.equal(isAutoApproved(policy, 'query', ['shop']), false)
+  assert.throws(
+    () => validatePolicy({ autoApproveRootFields: 'tagsAdd' }),
+    error => error.code === 'policy_invalid',
   )
 })

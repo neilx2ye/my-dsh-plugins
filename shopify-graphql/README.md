@@ -11,9 +11,9 @@ There are no preset Shopify domain tools and no MCP. The only model-facing entry
 
 ## Install and configure
 
-The bundle is installable from its directory. Open the Shopify tab and use **Settings** to add a store and configure Infisical; the plugin writes `$DSH_HOME/shopify-graphql/stores.yaml` for you. Editing that file manually is also supported.
+Open the Shopify sidebar and choose **Settings**. Select a store, or add one using its Shopify domain. To run queries, paste its read-only access token and save. No write token or Infisical connection is needed. Write access, store policy, and store management are separate choices for the selected store; you do not need to open them during read-only setup.
 
-A store entry has two independent token slots:
+A store entry has two independent token slots. In **Settings**, add the store first without credentials, then configure **Read token**, **Write token**, or both. Queries never use the write token, and mutations never use the read token. Newly added stores leave writes disabled until a write source is explicitly enabled; existing stores keep their source. To disable writes for a store in YAML, set `writeToken: { provider: none }`.
 
 ```yaml
 stores:
@@ -29,7 +29,7 @@ stores:
       key: ADMIN_ACCESS_TOKEN
 ```
 
-- `readToken` uses the local credential store (or the process environment). It never leaves the device and costs no network round-trip.
+- `readToken` uses the local credential store (or the process environment). It is sent to Shopify when running a query, but never fetched from an external vault.
 - `writeToken` is read on demand from Infisical after the store policy passes and before the approval prompt. It is cached for 30 seconds.
 - The Infisical secret path is `<secretPathPrefix>/<storeId>/<service>` and the key is normalized to uppercase.
 - The Infisical machine identity (`clientIdRef`, `clientSecretRef`) is resolved from the local credential store as well.
@@ -38,25 +38,31 @@ Set the read token in the panel's **Settings** view, or export the reference bef
 
 The loader config can also carry a store list when you do not want a runtime file. Store ids must be unique across both sources.
 
+## History
+
+Every execution is kept in the panel's **History** view (last 200). **Clear history** removes those records from this DSH home; the append-only `audit.jsonl` trail is deliberately kept. Saved tools are separate and are not removed.
+
 ## Approval
 
 A mutation creates a pending request and the agent's tool call waits. The Shopify tab opens (or shows a count) with the request. Approve or reject there. Approval binds to the stored document and variables; the browser never resends them. A request expires after `approvalTimeoutMs` (default 10 minutes).
 
 ## Policy
 
-Per-store guardrails live in `<stateDir>/policies/<storeId>.yaml`:
+Per-store guardrails are editable in **Settings → Store policy**: read-only mode, blocked root fields, **which mutation endpoints may skip approval**, document/variable limits, and the approval timeout. Changes apply to the next Agent call. The endpoint picker loads the live Admin API mutation catalog for the selected store, so choices match its API version.
 
 ```yaml
 readOnly: false
 blockedRootFields:
   - appUninstall
+autoApproveRootFields:
+  - tagsAdd
 limits:
   maxDocumentBytes: 65536
   maxVariablesBytes: 65536
   approvalTimeoutMs: 600000
 ```
 
-The file is read on every call. Invalid YAML or unknown keys fail closed. `readOnly: true` rejects every mutation.
+The file is read on every call. Invalid YAML or unknown keys fail closed. `readOnly: true` rejects every mutation. `autoApproveRootFields` must name exact mutation root fields; a document with several root fields skips approval only when every one is listed. Blocked fields and read-only still win. Direct writes still use the write token, and history records them as `direct (policy)`. Leave this list empty to require approval for every write.
 
 ## Files
 

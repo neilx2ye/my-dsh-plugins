@@ -3,9 +3,9 @@
  * mutation root fields, and set size/time limits. The file is read fresh for
  * every call; an unreadable or invalid file fails closed.
  */
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parse as parseYaml } from 'yaml'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { AppError } from './errors.js'
 import { hashJson } from './util.js'
 
@@ -17,7 +17,7 @@ export const DEFAULT_LIMITS = {
 }
 
 /** Policy keys accepted by the loader. */
-const POLICY_KEYS = new Set(['readOnly', 'blockedRootFields', 'limits'])
+const POLICY_KEYS = new Set(['readOnly', 'blockedRootFields', 'autoApproveRootFields', 'limits'])
 /** Limit keys accepted by the loader. */
 const LIMIT_KEYS = new Set(['maxDocumentBytes', 'maxVariablesBytes', 'approvalTimeoutMs'])
 
@@ -29,6 +29,7 @@ export function defaultPolicy() {
   return {
     readOnly: false,
     blockedRootFields: [],
+    autoApproveRootFields: [],
     limits: { ...DEFAULT_LIMITS },
   }
 }
@@ -73,6 +74,26 @@ export async function loadPolicy({ stateDir, storeId }) {
 }
 
 /**
+ * Persist one store policy as YAML. The file is validated before it replaces
+ * the previous version, and the replacement is atomic.
+ * @param options - state directory, store id, and candidate policy.
+ * @returns the saved policy with its path and hash.
+ */
+export async function savePolicy({ stateDir, storeId, document }) {
+  const policy = validatePolicy(document, 'store policy')
+  const file = policyFilePath(stateDir, storeId)
+  await mkdir(path.dirname(file), { recursive: true })
+  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    await writeFile(temporary, stringifyYaml(policy), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+    await rename(temporary, file)
+  } finally {
+    await unlink(temporary).catch(() => {})
+  }
+  return { policy, path: file, hash: hashJson(policy), exists: true }
+}
+
+/**
  * Validate a parsed policy document with no silent key stripping.
  * @param document - parsed YAML.
  * @param file - source path for diagnostics.
@@ -102,6 +123,12 @@ export function validatePolicy(document, file = 'policy.yaml') {
     }
     policy.blockedRootFields = [...new Set(document.blockedRootFields.map(item => item.trim()))]
   }
+  if (document.autoApproveRootFields !== undefined) {
+    if (!Array.isArray(document.autoApproveRootFields) || document.autoApproveRootFields.some(item => typeof item !== 'string' || item.trim() === '')) {
+      throw new AppError('policy_invalid', `autoApproveRootFields must be an array of non-empty strings in ${file}`)
+    }
+    policy.autoApproveRootFields = [...new Set(document.autoApproveRootFields.map(item => item.trim()))]
+  }
   if (document.limits !== undefined) {
     if (typeof document.limits !== 'object' || document.limits === null || Array.isArray(document.limits)) {
       throw new AppError('policy_invalid', `limits must be an object in ${file}`)
@@ -118,6 +145,20 @@ export function validatePolicy(document, file = 'policy.yaml') {
     }
   }
   return policy
+}
+
+/**
+ * Whether every mutation root field in a request is explicitly exempted from
+ * approval. A mixed document still asks for approval.
+ * @param policy - effective policy.
+ * @param operationType - query or mutation.
+ * @param rootFields - top-level fields.
+ * @returns true only for a fully listed mutation.
+ */
+export function isAutoApproved(policy, operationType, rootFields) {
+  if (operationType !== 'mutation' || !Array.isArray(rootFields) || rootFields.length === 0) return false
+  const allowed = new Set(policy.autoApproveRootFields ?? [])
+  return rootFields.every(field => allowed.has(field))
 }
 
 /**

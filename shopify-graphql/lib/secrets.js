@@ -25,6 +25,7 @@ export function createSecrets({ ctx, infisical, fetchImpl }) {
    */
   async function resolve(store, kind) {
     const slot = kind === 'read' ? store.readToken : store.writeToken
+    if (slot.provider === 'none') return undefined
     if (slot.provider === 'infisical') {
       if (remote === undefined) {
         throw new AppError('infisical_not_configured', 'This store reads its write token from Infisical, but no Infisical config is present.')
@@ -42,6 +43,7 @@ export function createSecrets({ ctx, infisical, fetchImpl }) {
    */
   async function describe(store, kind) {
     const slot = kind === 'read' ? store.readToken : store.writeToken
+    if (slot.provider === 'none') return { provider: 'none', configured: false }
     if (slot.provider === 'infisical') {
       return {
         provider: 'infisical',

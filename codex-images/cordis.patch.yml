@@ -9,6 +9,8 @@
         codexHome: ~/.dsh/codex-home
         generate: true
         generateTimeoutMs: 300000
+        # Generations that may run at once across projects; same-project runs queue.
+        maxConcurrentGenerations: 3
         # Optional network proxy for Codex, e.g. socks5h://127.0.0.1:1080.
         # The account panel can also save/test this at runtime.
         proxy: ''

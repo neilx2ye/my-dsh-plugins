@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 
 import { apply } from '../index.js'
+import { createFakeNotion } from './helpers/fake-notion.js'
 
 let root
 before(async () => {
@@ -512,4 +513,38 @@ test('image routes validate uploads and retain pictures in Git-backed versions',
   assert.equal(restored.text.trimEnd(), text)
   assert.deepEqual(Buffer.from(await (await view(key)).arrayBuffer()), png)
   await host.call('/versions', { id }) // flush the debounce before test cleanup
+})
+
+
+test('the upload route writes a Notion page and records its id on the article', async () => {
+  const fake = createFakeNotion()
+  const host = createHost()
+  const dataDir = join(root, 'notion-upload')
+  apply(host.ctx, { dataDir, agentPreset: 'scribe', notion: { databaseId: fake.databaseId } }, { notionClient: fake.client })
+  const created = await host.call('/create', { title: '上传稿', text: '正文。' })
+  const id = created.body.article.id
+
+  const uploaded = await host.call('/notion-upload', { id })
+  assert.equal(uploaded.body.ok, true)
+  assert.match(uploaded.body.pageId, /^[0-9a-f-]{36}$/u)
+  assert.equal(uploaded.body.created, true)
+  assert.equal(uploaded.body.article.notionPageId, uploaded.body.pageId)
+  assert.equal(uploaded.body.articles.find((entry) => entry.id === id).notionPageId, uploaded.body.pageId)
+  const onDisk = JSON.parse(await readFile(join(dataDir, 'articles', `${id}.json`), 'utf8'))
+  assert.equal(onDisk.notionPageId, uploaded.body.pageId)
+
+  const again = await host.call('/notion-upload', { id })
+  assert.equal(again.body.ok, true)
+  assert.equal(again.body.created, false)
+  assert.equal(again.body.pageId, uploaded.body.pageId)
+  assert.equal(fake.pages.size, 1)
+})
+
+test('a missing Notion configuration is explained instead of attempted', async () => {
+  const host = createHost()
+  apply(host.ctx, { dataDir: join(root, 'notion-off'), agentPreset: 'scribe' })
+  const created = await host.call('/create', { title: '离线投稿' })
+  const result = await host.call('/notion-upload', { id: created.body.article.id })
+  assert.equal(result.status, 502)
+  assert.match(result.body.message, /尚未配置/u)
 })
