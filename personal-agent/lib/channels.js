@@ -19,29 +19,35 @@ class ChannelError extends Error {
  * information when a Session reopens, without a second mapping file.
  */
 export function createChannelRegistry({ dataDir, records, controller, lifetime }) {
-  const root = join(resolve(dataDir), 'channels', 'weixin');
+  const channelsDir = join(resolve(dataDir), 'channels');
+  const roots = new Map(['weixin', 'wecom'].map((channel) => [channel, join(channelsDir, channel)]));
   const byId = new Map(records.map((record) => [record.identity.id, record]));
-  const isChannelCwd = (cwd) => inside(root, cwd);
+  const channelForCwd = (cwd) => [...roots].find(([, root]) => inside(root, cwd))?.[0];
+  const isChannelCwd = (cwd) => channelForCwd(cwd) !== undefined;
   const recordForCwd = (cwd) => {
-    if (!isChannelCwd(cwd) || cwd === root) return undefined;
+    const root = roots.get(channelForCwd(cwd));
+    if (!root || cwd === root) return undefined;
     const tail = cwd.slice(root.length + 1);
     const id = tail.split(sep, 1)[0];
     return byId.get(id);
   };
 
   const service = Object.freeze({
+    supportsChannel(channel) { return roots.has(channel); },
+    channelForCwd,
     listIdentities() {
       return records.map(({ identity: { id, name, role } }) => ({ id, name, role }));
     },
     async createSession({ identityId, channel, signal } = {}) {
       lifetime.throwIfAborted();
       signal?.throwIfAborted();
-      if (channel !== 'weixin') throw new ChannelError('unsupported-channel', 'Personal agent channels currently supports only weixin.');
+      const root = roots.get(channel);
+      if (!root) throw new ChannelError('unsupported-channel', 'Unsupported Personal Agent chat channel.');
       if (!byId.has(identityId)) throw new ChannelError('unknown-identity', 'Choose a configured Personal Agent identity.');
       const sessions = controller();
       if (sessions === undefined) throw new ChannelError('channel-unavailable', 'This Host cannot create a Personal Agent channel session.');
       const cwd = join(root, identityId);
-      for (const path of [join(dataDir, 'channels'), root, cwd]) {
+      for (const path of [channelsDir, root, cwd]) {
         lifetime.throwIfAborted();
         signal?.throwIfAborted();
         await mkdir(path, { recursive: true, mode: 0o700 });
@@ -63,5 +69,5 @@ export function createChannelRegistry({ dataDir, records, controller, lifetime }
       return { sessionId: created.sessionId };
     },
   });
-  return { service, isChannelCwd, recordForCwd };
+  return { service, channelForCwd, isChannelCwd, recordForCwd };
 }

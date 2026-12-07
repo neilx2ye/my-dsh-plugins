@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     /** Composer dock the pill joins, next to `activity` and `usage`. */
     const SLOT = 'conversation.composer.dock';
     /** Host route returning the subscription windows. */
-    const URL = 'api/model-quota';
+    const QUOTA_PATH = 'api/model-quota';
     /** Refresh cadence while the page is visible. */
     const POLL_MS = 60_000;
     /** Countdown cadence while the panel is open. */
@@ -29,6 +29,10 @@ window.__ModuleLoader__.load({
       'pill.quota': '{provider} quota',
       'panel.loading': 'Reading quota…',
       'panel.unavailable': 'Quota is temporarily unavailable.',
+      'panel.requestFailed': 'Could not reach the DSH quota service. Check your connection and retry.',
+      'panel.dshAuth': 'DSH denied the quota request (HTTP {status}). Reload the page and check your DSH login.',
+      'panel.dshHttp': 'The DSH quota service returned HTTP {status}.',
+      'panel.badResponse': 'The DSH quota response was not recognized. Reload the page and retry.',
       'panel.kimiKey': 'Kimi did not allow this API key to read subscription quota. Check the Kimi Code Console for your remaining quota.',
       'panel.kimiMissingKey': 'No API key is configured for this Kimi route.',
       'panel.kimiConsole': 'Open Kimi Code Console',
@@ -63,6 +67,10 @@ window.__ModuleLoader__.load({
       'pill.quota': '{provider} 额度',
       'panel.loading': '正在读取额度…',
       'panel.unavailable': '暂时无法读取额度。',
+      'panel.requestFailed': '无法连接 DSH 额度服务，请检查网络后重试。',
+      'panel.dshAuth': 'DSH 拒绝了额度请求（HTTP {status}）。请刷新网页并检查 DSH 登录状态。',
+      'panel.dshHttp': 'DSH 额度服务返回 HTTP {status}。',
+      'panel.badResponse': '无法识别 DSH 的额度响应，请刷新网页后重试。',
       'panel.kimiKey': 'Kimi 不允许当前 API Key 读取订阅额度，请到 Kimi Code 控制台查看。',
       'panel.kimiMissingKey': '此 Kimi 路由尚未配置 API Key。',
       'panel.kimiConsole': '打开 Kimi Code 控制台',
@@ -249,24 +257,37 @@ window.__ModuleLoader__.load({
           inFlight.current = controller;
           setLoading(true);
           try {
-            const url = new URL(URL, document.baseURI);
+            const url = new URL(QUOTA_PATH, document.baseURI);
             url.searchParams.set('provider', provider);
             if (force) url.searchParams.set('fresh', '1');
-            const response = await fetch(url, {
+            const options = {
               cache: 'no-store',
               credentials: 'same-origin',
               signal: controller.signal,
               headers: { accept: 'application/json' },
-            });
-            if (!response.ok) throw new Error('Quota request failed');
-            const data = await response.json();
-            if (data?.provider !== provider) throw new Error('Missing or mismatched quota provider');
+            };
+            const transport = globalThis.__DSH_TRANSPORT__;
+            const response = typeof transport?.fetch === 'function'
+              ? await transport.fetch(url.href, options)
+              : await fetch(url.href, options);
+            let data;
+            if (!response.ok) {
+              const status = response.status;
+              data = { available: false, reason: status === 401 || status === 403 ? 'DSH_AUTH' : 'DSH_HTTP', status };
+            } else {
+              const body = await response.json().catch(() => null);
+              // A Host still running the Codex-only route does not tag responses.
+              // Never use its reading for Kimi or accept a different explicit provider.
+              const legacyCodex = provider === 'openai-codex' && body?.provider === undefined;
+              data = typeof body?.available === 'boolean' && (body.provider === provider || legacyCodex)
+                ? body : { available: false, reason: 'BAD_RESPONSE' };
+            }
             if (!controller.signal.aborted) {
               setReading({ routeGroup, data });
               setNow(Date.now());
             }
           } catch {
-            if (!controller.signal.aborted) setReading({ routeGroup, data: { available: false, reason: 'FAILED' } });
+            if (!controller.signal.aborted) setReading({ routeGroup, data: { available: false, reason: 'REQUEST_FAILED' } });
           } finally {
             if (inFlight.current === controller) {
               inFlight.current = null;
@@ -374,6 +395,10 @@ window.__ModuleLoader__.load({
 
         const reason = quota?.reason;
         const statusText = quota === null ? tr('panel.loading')
+          : reason === 'REQUEST_FAILED' ? tr('panel.requestFailed')
+          : reason === 'DSH_AUTH' ? tr('panel.dshAuth', { status: quota.status })
+          : reason === 'DSH_HTTP' ? tr('panel.dshHttp', { status: quota.status })
+          : reason === 'BAD_RESPONSE' ? tr('panel.badResponse')
           : !codex && reason === 'UNAUTHORIZED' ? tr('panel.kimiKey')
           : !codex && reason === 'NO_KEY' ? tr('panel.kimiMissingKey')
           : codex && reason === 'EXPIRED' ? tr('panel.expired')

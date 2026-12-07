@@ -224,7 +224,9 @@ per identity in the profile's `bot-runtime.json`.
 
 A sibling Host plugin can obtain `ctx.get('personalAgentChannels')`. It exposes
 `listIdentities()` (`{ id, name, role }[]`) and
-`createSession({ identityId, channel: 'weixin', signal })` (`Promise<{ sessionId }>`).
+`createSession({ identityId, channel, signal })` (`Promise<{ sessionId }>`),
+where `channel` is `weixin` or `wecom`. `supportsChannel(channel)` tests support;
+`channelForCwd(cwd)` identifies a working directory owned by a channel.
 An unknown identity throws `unknown-identity`, unsupported channels throw
 `unsupported-channel`, and a missing session service or unusable preset reports
 `channel-unavailable`. The bridge owns account authorization, identity
@@ -288,26 +290,34 @@ nothing.
 
 ## Memory
 
-Each identity has its own Markdown note file, one note per line:
+Open a Bot's **… → Memory** to manage its **Index**, **Topics**, and **History**.
+Changing a Bot's memory never changes its persona or creates a task.
 
-```
-- 2026-11-19 · [preferences] — Likes oolong tea.
-- 2026-11-19 · [work] — Builds DSH plugins.
-```
+- **Index:** keep stable preferences, decisions, and reusable facts in the
+  identity's original `memory.md`. No existing files are moved or rewritten at
+  upgrade. New `remember` notes go near the front; the same fact is not added
+  twice just because its date or label differs.
+- **Topics:** save longer material under a name such as `release-rules` or
+  `发布规则`. `remember` with `scope: "topic"` appends to the topic; otherwise
+  its optional `topic` remains an index label. Read a topic with `recall(topic)`
+  or search the index and topics together with `recall(query)` using named
+  arguments. Topics live under `identities/<id>/memory-record/topics/` and have
+  their own 20,000-byte limit, separate from the index budget.
+- **Context:** when enabled, the prompt receives a quoted index excerpt (up to
+  28 lines and 3,200 UTF-8 bytes, plus a few topic names), not full topic
+  contents or previous chats. `recall` is the on-demand path. Current CI/PR
+  states and task progress belong in **Work** or the source system instead.
+- **History:** plugin-managed changes are recorded with time, actor, target, and
+  line counts. A stale editor cannot overwrite a newer revision. An available
+  **Undo** restores the previous normalized text of that file only if it still
+  matches the revision being undone. Saves normalize line endings and strip
+  trailing whitespace. Direct file edits are not retroactively journaled;
+  recognizable secrets and oversized prior text are not retained for Undo.
 
-- The agent calls **`remember`** to append a durable fact to the identity it is
-  talking as; identical notes are deduplicated and an overflow is refused rather
-  than silently dropping old notes.
-- The agent calls **`recall`** to search that identity's notes before asking you
-  something earlier conversations already answered.
-- The manager page edits or prunes the selected identity's notes.
-- The identity's memory section is registered on its own agent scope, so two
-  identities talking at once never see each other's notes. Notes are not written
-  into a session log.
-
-The notes are user data, not secrets: credentials and tokens should never be
-stored there. File and directory modes are user-only, and every browser route is
-owner-admitted by the Harness connection service.
+Memory tools and prompt context follow the original private Session or group
+participant identity. External WeChat/WeCom text chats do not read or write this
+memory. Memory is plain text, not a secret store: what the agent reads can enter
+its DSH session log and be sent to the selected model provider.
 
 ## Agent preset
 
@@ -337,8 +347,8 @@ workspace conversations; it cannot re-enable Personal there.
 
 | Tool | Purpose |
 | --- | --- |
-| `remember` | Append one durable fact to the calling identity's memory |
-| `recall` | Search or read the calling identity's memory |
+| `remember` | Add an index fact or append a detail to a named topic |
+| `recall` | View the index and topic names, read a topic, or search across both |
 | `new_conversation` | Start a blank context after this turn; the earlier conversation stays in history |
 | `ask_identity` | Legacy groups only: let the host ask one guest identity for a reply |
 
@@ -511,7 +521,10 @@ All of these are owner-admitted by `connection.fetch` before the handler runs:
 | --- | --- |
 | `GET /api/personal-agent/state` | Identities, homes, memories, editable flag, Host clock, and per-Session last activity |
 | `POST /api/personal-agent/identity` | Create or update one identity through the config editor |
-| `PUT /api/personal-agent/memory` | Replace one identity's memory |
+| `PUT /api/personal-agent/memory` | Legacy index editor with an expected previous text |
+| `GET /api/personal-agent/memory-notes` | Read an identity’s index, topics, and edit history; optionally open a topic |
+| `PUT /api/personal-agent/memory-notes` | Save index or topic text if the expected revision is still current |
+| `POST /api/personal-agent/memory-notes` | Undo an eligible history entry |
 | `POST /api/personal-agent/open` | Return an identity's or project's newest Session (`identityId` or `workspaceId`) |
 | `POST /api/personal-agent/identity/remove` | Remove an identity, archive its conversations, and move its data to `removed/` |
 | `POST /api/personal-agent/group` | Start a multi-agent group (or a legacy host-and-guests group) |
@@ -540,7 +553,8 @@ personal-agent/
 ├── client.js             Browser: identity module, history, manager, progress, auto-switch
 ├── lib/identity.js       Config schema, validation, prompt composition
 ├── lib/paths.js          Per-identity home/memory locations and migration
-├── lib/memory.js         Note format, search, atomic writes
+├── lib/memory.js         Markdown note format and budget helpers
+├── lib/memory-record.js  Serialized index/topic edits, search, and safe Undo
 ├── cordis.patch.yml      Bundle layer: Host row, default preset, personal preset
 ├── locale/{en,zh}.json   Plugin Manager metadata
 └── test/                 Node tests for identity, paths, and memory logic
@@ -620,8 +634,9 @@ DSH_HOME=/tmp/pa-check dsh --profile check --dump-config | grep -A4 'personal-ag
   composition cannot be swapped after the first turn.
 - **The roster hide is host-side.** A client that read the roster before the
   plugin loaded keeps its copy until the next refresh.
-- **External memory edits wait for a restart.** The page and the `remember` tool
-  share the in-process cache; a hand-edited `memory.md` is read at the next
-  start.
+- **External file edits are re-read on a memory operation.** Open or refresh
+  Memory, or use `recall` to refresh the prompt's index cache after editing on
+  disk. Memory history holds up to 30 recent edits within its storage limit.
+  There is no unattended model cleanup in this version.
 - **Not a security boundary.** A preset is a composition, not a sandbox; the
   plugin trusts the profile owner and the tools the profile mounts.

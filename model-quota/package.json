@@ -1,6 +1,6 @@
 {
   "name": "@local/model-quota",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Shows Codex or Kimi Code subscription quota for the current conversation's model provider.",

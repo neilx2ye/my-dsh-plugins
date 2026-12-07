@@ -1,6 +1,6 @@
 {
   "name": "@local/personal-agent",
-  "version": "0.8.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "description": "Manage personal Bots with their own homes, memory, model defaults, group chats, and asynchronous task handoffs.",

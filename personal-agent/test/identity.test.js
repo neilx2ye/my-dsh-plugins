@@ -178,6 +178,23 @@ test('the memory section explains itself and quotes saved notes', () => {
   assert.match(filled, /Likes tea/);
 });
 
+test('the prompt includes a bounded, quoted index and topic names, not all stored notes', () => {
+  const oversized = `- 2026-12-20 ${'很'.repeat(1800)}`;
+  const facts = Array.from({ length: 32 }, (_, n) => `- 2026-11-${String(n % 28 + 1).padStart(2, '0')} fact-${n}`);
+  const text = composeMemorySection(DEFAULT_IDENTITY, [oversized, '- 2026-12-15 Latest preference', ...facts].join('\n'), ['发布规则', 'inner-topic', '../escape']);
+  assert.match(text, /\n> - 2026-12-15 Latest preference/);
+  assert.match(text, /not in this prompt/);
+  assert.match(text, /Topics \(names only\): 发布规则, inner-topic/);
+  assert.doesNotMatch(text, /escape|很很很/);
+  assert.ok(text.split('\n').filter((line) => line.startsWith('> ')).length <= 28);
+  assert.ok(Buffer.byteLength(text) < 4100);
+});
+
+test('legacy notes that include headings stay in their authored order', () => {
+  const text = composeMemorySection(DEFAULT_IDENTITY, '# A heading\n- 2026-01-01 older fact\n- 2026-12-01 newer fact');
+  assert.match(text, /> # A heading\n> - 2026-01-01 older fact\n> - 2026-12-01 newer fact/);
+});
+
 test('the user label falls back to "the person you are talking to" rather than inventing a name', () => {
   const text = composeIdentitySection({ ...DEFAULT_IDENTITY, userName: '' });
   assert.match(text, /the personal agent of the person you are talking to/);

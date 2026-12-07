@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
     /** Create or update one identity. */
     const IDENTITY_URL = 'api/personal-agent/identity';
     /** Replace one identity's memory. */
-    const MEMORY_URL = 'api/personal-agent/memory';
+    const MEMORY_NOTES_URL = 'api/personal-agent/memory-notes';
     /** Remove one identity and clean up its workspace. */
     const REMOVE_URL = 'api/personal-agent/identity/remove';
     /** Ensure one identity's home and return its newest conversation. */
@@ -319,6 +319,42 @@ window.__ModuleLoader__.load({
       'memory.placeholder': 'Nothing remembered yet. The identity adds notes with remember; you can also write them here, one line per fact.',
       'memory.save': 'Save memory',
       'memory.saving': 'Saving…',
+      'memory.views': "Memory sections",
+      'memory.index': "Long-term index",
+      'memory.topics': "Topics",
+      'memory.history': "Change history",
+      'memory.refresh': "Refresh",
+      'memory.loading': "Loading memory…",
+      'memory.loadFailed': "Could not load memory: {message}",
+      'memory.indexHint': "Keep short, durable facts here, one per line. Put details in topic files and leave current task status in Work.",
+      'memory.topicHint': "Save longer notes here. The Bot can look up this file when needed; it is not loaded into every chat.",
+      'memory.noTopics': "No topic files yet.",
+      'memory.topicName': "Topic name",
+      'memory.topicStats': "{notes} notes · {bytes} bytes",
+      'memory.topicNameHint': "Use letters or numbers separated by single hyphens. Up to 48 characters and 96 UTF-8 bytes. Reserved device names are not allowed.",
+      'memory.openTopic': "Open or create topic",
+      'memory.noHistory': "No recorded changes yet.",
+      'memory.historyHint': "Review recent additions and removals. Undo is only available when the latest text still matches the recorded change.",
+      'memory.changeStats': "{actor} · +{added} / −{removed} lines",
+      'memory.undoStats': "{actor} · Undo · +{added} / −{removed} lines",
+      'memory.actor.user': "You",
+      'memory.actor.bot': "Bot",
+      'memory.undo': "Undo",
+      'memory.undoFor': "Undo the change to {topic}",
+      'memory.confirmUndo': "Restore the previous memory text?",
+      'memory.confirmUndoTopic': "Undo the creation of this topic? This removes the topic file.",
+      'memory.committedRefreshing': "The change was applied. Fetching the latest memory snapshot…",
+      'memory.cancelUndo': "Cancel",
+      'memory.notUndoable': "Cannot undo",
+      'memory.undoFailed': "Could not undo the change: {message}",
+      'memory.undone': "Change undone.",
+      'memory.undoConflict': "This change can no longer be undone. Refreshing history…",
+      'memory.conflictTitle': "Conflicting changes",
+      'memory.latest': "Latest saved text",
+      'memory.conflictHint': "Your draft is still above. Compare it with the latest saved text and edit your draft to retain the changes you want. Then confirm you have reviewed it before saving.",
+      'memory.rebase': "Use my reviewed draft",
+      'memory.conflictRefreshing': "Memory changed elsewhere. Fetching the latest version; your draft is kept.",
+      'memory.unconfirmed': "The operation was not confirmed. Fetching the latest version so you can review it without losing your draft.",
       'memory.saved': 'Memory saved.',
       'memory.saveFailed': 'Could not save memory: {message}',
       'memory.tooLarge': 'This memory is over the {max}-byte limit.',
@@ -564,6 +600,42 @@ window.__ModuleLoader__.load({
       'memory.placeholder': '还没有记忆。这个身份会用 remember 添加笔记；你也可以在这里按行写入事实。',
       'memory.save': '保存记忆',
       'memory.saving': '正在保存…',
+      'memory.views': "记忆分区",
+      'memory.index': "长期索引",
+      'memory.topics': "专题文件",
+      'memory.history': "变更历史",
+      'memory.refresh': "刷新",
+      'memory.loading': "正在加载记忆…",
+      'memory.loadFailed': "无法加载记忆：{message}",
+      'memory.indexHint': "每行记一条长期有用的事实。详细内容放进专题文件，当前任务状态留在「工作」。",
+      'memory.topicHint': "把较长的笔记放在这里。Bot 会按需查阅，不会在每次对话中加载全文。",
+      'memory.noTopics': "还没有专题文件。",
+      'memory.topicName': "专题名称",
+      'memory.topicStats': "{notes} 条 · {bytes} 字节",
+      'memory.topicNameHint': "可用字母、数字和中文，词之间用单个连字符。最多 48 个字符且不超过 96 字节，不能使用设备保留名称。",
+      'memory.openTopic': "打开或新建专题",
+      'memory.noHistory': "还没有记忆变更记录。",
+      'memory.historyHint': "查看最近增加和删除的内容行数。只有当前记忆仍与该次变更记录一致时，才可撤销。",
+      'memory.changeStats': "{actor} · 新增 {added} 行 / 删除 {removed} 行",
+      'memory.undoStats': "{actor} · 撤销 · 新增 {added} 行 / 删除 {removed} 行",
+      'memory.actor.user': "你",
+      'memory.actor.bot': "Bot",
+      'memory.undo': "撤销",
+      'memory.undoFor': "撤销对「{topic}」的修改",
+      'memory.confirmUndo': "要恢复修改前的记忆内容吗？",
+      'memory.confirmUndoTopic': "要撤销新建专题吗？这会移除该专题文件。",
+      'memory.committedRefreshing': "修改已生效。正在读取最新记忆…",
+      'memory.cancelUndo': "取消",
+      'memory.notUndoable': "不可撤销",
+      'memory.undoFailed': "无法撤销：{message}",
+      'memory.undone': "已撤销此次修改。",
+      'memory.undoConflict': "此变更已不能撤销。正在刷新历史…",
+      'memory.conflictTitle': "变更冲突",
+      'memory.latest': "最新已保存内容",
+      'memory.conflictHint': "你的草稿仍保留在上方。请与最新内容对照，把需要保留的变更合并到草稿。核对后再确认并保存。",
+      'memory.rebase': "已核对，继续使用草稿",
+      'memory.conflictRefreshing': "记忆已在别处更新。正在读取最新版本，草稿不会丢失。",
+      'memory.unconfirmed': "操作尚未确认。正在读取最新版本供你核对，草稿不会丢失。",
       'memory.saved': '记忆已保存。',
       'memory.saveFailed': '记忆保存失败：{message}',
       'memory.tooLarge': '记忆超过了 {max} 字节的上限。',
@@ -1104,6 +1176,17 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
 .pagent-work-task:focus{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
 @media (max-width:560px){.pagent-task-notices{right:12px;bottom:calc(106px + env(safe-area-inset-bottom,0px));width:calc(100% - 24px)}}
 @media (prefers-reduced-motion:reduce){.pagent-runtime-switch>span{transition:none}.pagent-task-notice{animation:none}}
+.pagent-memory-toolbar,.pagent-memory-nav,.pagent-memory-undo{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.pagent-memory-toolbar{justify-content:space-between;min-width:0}.pagent-memory-toolbar:has(.pagent-memory-name){align-items:flex-end}
+.pagent-memory-nav [aria-pressed="true"]{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-brand-primary)}
+.pagent-memory-heading{margin:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.pagent-memory-name{min-width:100px;flex:1}
+.pagent-memory-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.pagent-memory-topic{width:100%;display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;text-align:start;overflow-wrap:anywhere}
+.pagent-memory-history-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px}
+.pagent-memory-conflict{display:grid;gap:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.pagent-memory-conflict p{margin:0;color:var(--dsw-alias-label-primary);font-size:13px}
+.pagent-memory-undo>span{color:var(--dsw-alias-label-secondary);font-size:12px}
 .pagent-settings-foot{border-top:1px solid var(--dsw-alias-border-l1);justify-content:flex-end;flex-wrap:wrap}
 .pagent-settings-foot>p,.pagent-settings-foot>span{flex:1 1 145px;min-width:0;margin:0;font-size:12px;overflow-wrap:anywhere}
 .pagent-bot-manager-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px}
@@ -3010,6 +3093,210 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       }
     }
 
+    const MEMORY_PAGES = ['index', 'topics', 'history'];
+
+    function memoryTopicName(raw) {
+      const name = String(raw ?? '').trim().toLowerCase().normalize('NFC');
+      return /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(name) && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/iu.test(name) &&
+        Array.from(name).length <= 48 && utf8Bytes(name) <= 96 ? name : null;
+    }
+
+    // Byte budgets and uncertain-write reconciliation must match the Host's canonical save;
+    // the editable draft itself remains untouched until an authoritative save is confirmed.
+    function memoryCanonicalText(raw) {
+      const body = String(raw ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trimEnd();
+      return body === '' ? '' : `${body}\n`;
+    }
+
+    function memoryDocument(value) {
+      return typeof value?.text === 'string' && Number.isSafeInteger(value.maxBytes) && value.maxBytes >= 0 &&
+        typeof value.revision === 'string' && /^[0-9a-f]{64}$/.test(value.revision);
+    }
+
+    function memoryNotesResponse(data, topic) {
+      if (data?.ok !== true || !memoryDocument(data.index) || !Array.isArray(data.topics) || !Array.isArray(data.history) ||
+        (topic !== null && (data.topic?.name !== topic || !memoryDocument(data.topic)))) return null;
+      return data;
+    }
+
+    function memoryEditorAt(page = 'index', topic = null) {
+      return { page, topic, snapshot: null, baseline: null, draft: '', conflict: null, refreshNeeded: false, loading: true, error: null };
+    }
+
+    function memoryEditorRead(current, snapshot, saved = false) {
+      const next = {
+        ...current, snapshot, conflict: null, refreshNeeded: false, loading: false, error: null,
+      };
+      const latest = ({ index: snapshot.index, topic: snapshot.topic })[current.page];
+      if (!latest) return next;
+      if (saved || !current.baseline || current.draft === current.baseline.text ||
+        (latest.text !== current.baseline.text && memoryCanonicalText(current.draft) === latest.text)) {
+        return { ...next, baseline: latest, draft: latest.text };
+      }
+      if (current.baseline.text === latest.text) return { ...next, baseline: latest };
+      return { ...next, conflict: latest };
+    }
+
+    function memoryEditorRebase(current) {
+      return current.conflict && !current.loading && !current.refreshNeeded
+        ? { ...current, baseline: current.conflict, conflict: null } : current;
+    }
+
+    function memoryWriteBody(identityId, editor) {
+      if (!identityId || !editor.baseline || editor.conflict || editor.refreshNeeded || editor.loading || !['index', 'topic'].includes(editor.page)) return null;
+      const canonical = memoryCanonicalText(editor.draft);
+      if (canonical === editor.baseline.text || utf8Bytes(canonical) > editor.baseline.maxBytes) return null;
+      return { identityId, ...(editor.topic === null ? {} : { topic: editor.topic }), text: editor.draft, expectedRevision: editor.baseline.revision };
+    }
+
+    function useMemoryNotes(identityId, active) {
+      const [editor, setEditor] = React.useState(memoryEditorAt);
+      const [reload, bump] = React.useReducer((value) => value + 1, 0);
+      React.useEffect(() => {
+        if (!active || !identityId) return undefined;
+        const controller = new AbortController();
+        const query = new URLSearchParams({ identityId });
+        if (editor.topic !== null) query.set('topic', editor.topic);
+        const loadedPage = editor.page;
+        const loadedTopic = editor.topic;
+        setEditor((current) => ({ ...current, loading: true, error: null }));
+        void requestJson(`${MEMORY_NOTES_URL}?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) })
+          .then((response) => {
+            if (controller.signal.aborted) return;
+            const snapshot = response.ok ? memoryNotesResponse(response.data, loadedTopic) : null;
+            if (!snapshot) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+            setEditor((current) => current.page === loadedPage && current.topic === loadedTopic ? memoryEditorRead(current, snapshot) : current);
+          }).catch((failure) => {
+            if (controller.signal.aborted) return;
+            setEditor((current) => current.page === loadedPage && current.topic === loadedTopic ? { ...current, loading: false, error: messageOf(failure) } : current);
+          });
+        return () => controller.abort();
+      }, [active, identityId, editor.page, editor.topic, reload]);
+      const refresh = (required = false) => {
+        setEditor((current) => ({ ...current, loading: true, error: null, refreshNeeded: current.refreshNeeded || required }));
+        bump();
+      };
+      return {
+        editor, refresh,
+        navigate: (page, topic = null) => setEditor(memoryEditorAt(page, topic)),
+        draft: (text) => setEditor((current) => ({ ...current, draft: text })),
+        rebase: () => setEditor(memoryEditorRebase),
+        saved: (snapshot) => {
+          setEditor((current) => memoryEditorRead(current, snapshot, true));
+          const { text, bytes, notes, maxBytes } = snapshot.index;
+          store.patchMemory(identityId, { text, bytes, notes, maxBytes });
+        },
+      };
+    }
+
+    function MemoryNotesPane({ notes, tr, busy, onNavigate, onUndo, onEdit }) {
+      const { editor } = notes;
+      const { page, topic, snapshot, baseline, draft, conflict, loading, error } = editor;
+      const [topicDraft, setTopicDraft] = React.useState('');
+      const [undoId, setUndoId] = React.useState(null);
+      const [topicError, setTopicError] = React.useState(false);
+      const pageHeading = React.useRef(null);
+      const draftInput = React.useRef(null);
+      const undoCancel = React.useRef(null);
+      const currentView = React.useRef(`${page}:${topic}`);
+      const topicName = memoryTopicName(topicDraft);
+      const indexVisible = page === 'index';
+      const selectedPage = page === 'topic' ? 'topics' : page;
+      const max = baseline?.maxBytes ?? 0;
+      const canonicalDraft = memoryCanonicalText(draft);
+      const bytes = utf8Bytes(canonicalDraft);
+      const titleFor = (target) => target === null ? tr('memory.index') : target;
+      const title = topic === null ? tr(`memory.${page}`) : topic;
+      React.useLayoutEffect(() => {
+        const key = `${page}:${topic}`;
+        if (currentView.current === key) return;
+        currentView.current = key;
+        pageHeading.current?.scrollIntoView({ block: 'nearest' });
+        pageHeading.current?.focus({ preventScroll: true });
+        setUndoId(null);
+      }, [page, topic]);
+      React.useLayoutEffect(() => { if (undoId !== null) undoCancel.current?.focus({ preventScroll: true }); }, [undoId]);
+      const closeUndo = () => {
+        setUndoId(null);
+        pageHeading.current?.focus({ preventScroll: true });
+      };
+      const openTopic = () => {
+        if (busy) return;
+        if (!topicName) { setTopicError(true); return; }
+        setTopicError(false);
+        setTopicDraft('');
+        onNavigate('topic', topicName);
+      };
+      const history = page === 'history' && snapshot ? snapshot.history.filter((item) => typeof item?.id === 'string' &&
+        (item.target === null || typeof item.target === 'string') && (item.actor === 'user' || item.actor === 'bot') &&
+        Number.isSafeInteger(item.added) && Number.isSafeInteger(item.removed)) : [];
+      const topics = page === 'topics' && snapshot ? snapshot.topics.filter((item) => typeof item?.name === 'string') : [];
+      return h(React.Fragment, null,
+        h('div', { className: 'pagent-memory-toolbar' },
+          h('nav', { className: 'pagent-memory-nav', 'aria-label': tr('memory.views') }, MEMORY_PAGES.map((view) =>
+            h('button', { key: view, type: 'button', className: 'pagent-button', 'aria-pressed': selectedPage === view,
+              disabled: busy, onClick: () => { if (view !== page) onNavigate(view); } }, tr(`memory.${view}`)))),
+          h('button', { type: 'button', className: 'pagent-button', disabled: busy || loading, onClick: () => notes.refresh() }, tr('memory.refresh')),
+        ),
+        h('h4', { className: 'pagent-memory-heading', tabIndex: -1, ref: pageHeading }, title),
+        loading ? h('p', { className: 'pagent-hint', role: 'status' }, tr('memory.loading')) : null,
+        error ? h('div', { className: 'pagent-error', role: 'alert' }, tr('memory.loadFailed', { message: error }), ' ',
+          h('button', { type: 'button', className: 'pagent-button', disabled: busy, onClick: () => notes.refresh() }, tr('retry'))) : null,
+        (indexVisible || page === 'topic') && baseline ? h(React.Fragment, null,
+          h('p', { className: 'pagent-hint' }, tr(indexVisible ? 'memory.indexHint' : 'memory.topicHint')),
+          h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, title),
+            h('textarea', { ref: draftInput, className: 'pagent-textarea pagent-mono', value: draft, rows: 8, readOnly: busy,
+              placeholder: tr('memory.placeholder'), onChange: (event) => { onEdit(); notes.draft(event.target.value); } })),
+          h('p', { className: 'pagent-hint' }, tr('memory.counter', { notes: countNoteLines(canonicalDraft), bytes, max })),
+          bytes > max ? h('p', { className: 'pagent-error', role: 'status' }, tr('memory.tooLarge', { max })) : null,
+          conflict ? h('section', { className: 'pagent-memory-conflict', 'aria-label': tr('memory.conflictTitle') },
+            h('p', { role: 'alert' }, tr('memory.conflictHint')),
+            h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('memory.latest')),
+              h('textarea', { className: 'pagent-textarea pagent-mono', rows: 5, readOnly: true, value: conflict.text })),
+            h('button', { type: 'button', className: 'pagent-button', disabled: busy || loading || editor.refreshNeeded, onClick: () => {
+              onEdit();
+              notes.rebase();
+              draftInput.current?.focus({ preventScroll: true });
+            } }, tr('memory.rebase')),
+          ) : null,
+        ) : null,
+        page === 'topics' && snapshot ? h(React.Fragment, null,
+          topics.length ? h('ul', { className: 'pagent-memory-list' }, topics.map((item) => h('li', { key: item.name },
+            h('button', { type: 'button', className: 'pagent-button pagent-memory-topic', disabled: busy, onClick: () => onNavigate('topic', item.name) },
+              h('span', null, item.name), h('span', { className: 'pagent-hint' }, tr('memory.topicStats', { notes: item.notes, bytes: item.bytes })))))) :
+            h('p', { className: 'pagent-hint' }, tr('memory.noTopics')),
+          h('div', { className: 'pagent-memory-toolbar' },
+            h('label', { className: 'pagent-field pagent-memory-name' }, h('span', { className: 'pagent-label' }, tr('memory.topicName')),
+              h('input', { className: 'pagent-input', value: topicDraft, disabled: busy, maxLength: 96, 'aria-invalid': topicError || undefined,
+                onChange: (event) => { setTopicDraft(event.target.value); setTopicError(false); },
+                onKeyDown: (event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); openTopic(); } } })),
+            h('button', { type: 'button', className: 'pagent-button', disabled: busy || topicDraft.trim() === '', onClick: openTopic }, tr('memory.openTopic'))),
+          h('p', { className: topicError ? 'pagent-error' : 'pagent-hint', role: topicError ? 'alert' : undefined }, tr('memory.topicNameHint')),
+        ) : null,
+        page === 'history' && snapshot ? h(React.Fragment, null,
+          h('p', { className: 'pagent-hint' }, tr('memory.historyHint')),
+          history.length ? h('ul', { className: 'pagent-memory-list' }, history.map((item) => {
+            const date = new Date(item.at);
+            const label = titleFor(item.target);
+            const confirming = undoId === item.id && item.undoable === true;
+            return h('li', { key: item.id, className: 'pagent-memory-history-row' },
+              h('div', { className: 'pagent-settings-row-copy' }, h('strong', null, label),
+                h('small', null, tr(item.action === 'undo' ? 'memory.undoStats' : 'memory.changeStats', { actor: tr(`memory.actor.${item.actor}`), added: item.added, removed: item.removed })),
+                Number.isNaN(date.getTime()) ? null : h('time', { className: 'pagent-hint', dateTime: date.toISOString() }, date.toLocaleString())),
+              confirming ? h('div', { className: 'pagent-memory-undo' },
+                h('span', { role: 'status' }, tr(item.undoRemovesTopic === true ? 'memory.confirmUndoTopic' : 'memory.confirmUndo')),
+                h('button', { type: 'button', className: 'pagent-button', disabled: busy || loading || editor.refreshNeeded,
+                  onClick: () => { closeUndo(); onUndo(item.id); } }, tr('memory.undo')),
+                h('button', { ref: undoCancel, type: 'button', className: 'pagent-button', disabled: busy, onClick: closeUndo }, tr('memory.cancelUndo'))) :
+                item.undoable === true ? h('button', { type: 'button', className: 'pagent-button', disabled: busy || loading || editor.refreshNeeded,
+                  'aria-label': tr('memory.undoFor', { topic: label }), onClick: () => setUndoId(item.id) }, tr('memory.undo')) :
+                  h('span', { className: 'pagent-hint' }, tr('memory.notUndoable')),
+            );
+          })) : h('p', { className: 'pagent-hint' }, tr('memory.noHistory')),
+        ) : null,
+      );
+    }
+
     async function writeBotSettings(id, patch) {
       const response = await settingsRequest(IDENTITY_URL, {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -3115,8 +3402,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       const [section, setSection] = React.useState(creating ? 'profile' : 'root');
       const [base, setBase] = React.useState(() => botSettingsForm(identity));
       const [draft, setDraft] = React.useState(base);
-      const [memoryBase, setMemoryBase] = React.useState(identity?.memory?.text ?? '');
-      const [memory, setMemory] = React.useState(memoryBase);
+      const memoryNotes = useMemoryNotes(identity?.id, section === 'memory');
       const [notice, setNotice] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
       const [confirmLeave, setConfirmLeave] = React.useState(null);
@@ -3141,13 +3427,12 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       const lastEditorFocus = React.useRef(null);
       const runtimeSection = section === 'agent' || section === 'notifications';
       const patch = runtimeSection ? runtimeSettingsPatch(runtimeBase, runtimeDraft, section) : botSettingsPatch(base, draft, section);
-      const dirty = section === 'memory' ? memory !== memoryBase : Object.keys(patch).length > 0;
-      const memoryMax = identity?.memory?.maxBytes ?? 6000;
-      const memoryStats = { bytes: utf8Bytes(memory), notes: countNoteLines(memory) };
+      const memoryEditor = memoryNotes.editor;
+      const memoryInput = section === 'memory' ? memoryWriteBody(identity?.id, memoryEditor) : null;
+      const memoryEditing = section === 'memory' && ['index', 'topic'].includes(memoryEditor.page);
+      const dirty = section === 'memory' ? memoryEditor.baseline !== null && memoryEditor.draft !== memoryEditor.baseline.text : Object.keys(patch).length > 0;
       const preview = { ...identity, ...draft };
       const liveIdentity = identityOf(state, identity?.id);
-      const liveMemory = liveIdentity?.memory;
-      const memoryChanged = section === 'memory' && liveMemory !== undefined && liveMemory.text !== memoryBase;
       const savedRun = runtimeBase ?? liveIdentity?.botRuntime ?? identity?.botRuntime;
       const selectedModel = runtimeModels.find((entry) => botModelKey(entry) === botModelKey(runtimeDraft?.model));
       const savedModel = runtimeModels.find((entry) => botModelKey(entry) === botModelKey(runtimeBase?.model));
@@ -3213,8 +3498,12 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       function leave(target) {
         setConfirmLeave(null);
         if (target === 'close') { close(); return; }
+        if (typeof target === 'object') {
+          setNotice(null);
+          memoryNotes.navigate(target.page, target.topic);
+          return;
+        }
         setDraft(base);
-        setMemory(memoryBase);
         setRuntimeDraft(runtimeBase);
         setNotice(null);
         setSection('root');
@@ -3233,12 +3522,12 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           setConfirmLeave(target);
         } else leave(target);
       }
+      function goBack() {
+        if (section === 'memory' && memoryEditor.page === 'topic') requestLeave({ page: 'topics', topic: null });
+        else requestLeave(creating ? 'close' : 'root');
+      }
       function openSection(next) {
-        if (next === 'memory') {
-          const text = identityOf(store.snapshot().state, identity?.id)?.memory?.text ?? memoryBase;
-          setMemoryBase(text);
-          setMemory(text);
-        }
+        if (next === 'memory') memoryNotes.navigate('index');
         setNotice(null);
         setSection(next);
       }
@@ -3246,18 +3535,50 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         if (!unconfirmed) setNotice(null);
         setDraft((current) => ({ ...current, [key]: value }));
       }
-      function refreshMemory() {
-        setMemoryBase(liveMemory.text);
-        setMemory(liveMemory.text);
+      async function saveMemory(changeId) {
+        if (saving.current || pendingClose.current || confirmLeave !== null || section !== 'memory') return;
+        const undo = changeId !== undefined;
+        const payload = undo ? { identityId: identity.id, action: 'undo', changeId } : memoryInput;
+        if (!payload || memoryEditor.loading || memoryEditor.refreshNeeded ||
+          (undo && (memoryEditor.page !== 'history' || !memoryEditor.snapshot?.history.some((item) => item?.id === changeId && item.undoable === true)))) return;
+        saving.current = true;
+        setBusy(true);
         setNotice(null);
+        try {
+          const response = await settingsRequest(MEMORY_NOTES_URL, {
+            method: undo ? 'POST' : 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+          });
+          if (response.data?.code === 'memory-committed') {
+            setNotice({ tone: 'ok', text: tr('memory.committedRefreshing') });
+            memoryNotes.refresh(true);
+            return;
+          }
+          if (response.status === 409 && response.data?.code === 'memory-conflict') {
+            setNotice({ tone: 'error', text: tr(undo ? 'memory.undoConflict' : 'memory.conflictRefreshing') });
+            memoryNotes.refresh(true);
+            return;
+          }
+          const snapshot = response.ok && memoryNotesResponse(response.data, undo ? null : memoryEditor.topic);
+          if (response.ok && !snapshot) throw Object.assign(new Error('Settings request was not confirmed.'), { code: 'settings-unconfirmed' });
+          if (!snapshot) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
+          memoryNotes.saved(snapshot);
+          setNotice({ tone: 'ok', text: tr(undo ? 'memory.undone' : 'memory.saved') });
+        } catch (error) {
+          const uncertain = error?.code === 'settings-unconfirmed';
+          if (uncertain) memoryNotes.refresh(true);
+          setNotice({ tone: 'error', text: tr(uncertain ? 'memory.unconfirmed' : undo ? 'memory.undoFailed' : 'memory.saveFailed', { message: messageOf(error) }) });
+        } finally {
+          saving.current = false;
+          setBusy(false);
+        }
       }
       async function submit(event) {
         event?.preventDefault();
         if (saving.current || pendingClose.current || confirmLeave !== null || unconfirmed || section === 'root') return;
-        const isMemory = section === 'memory';
+        if (section === 'memory') { await saveMemory(); return; }
         const removing = section === 'remove';
-        if ((!editable && !isMemory && !runtimeSection) || (isMemory && (!dirty || memoryChanged || memoryStats.bytes > memoryMax)) ||
-            (runtimeSection && (!dirty || runtimeBase === null)) || (!runtimeSection && !isMemory && !removing && (!dirty || !draft.name.trim()))) return;
+        if ((!editable && !runtimeSection) || (runtimeSection && (!dirty || runtimeBase === null)) ||
+            (!runtimeSection && !removing && (!dirty || !draft.name.trim()))) return;
         saving.current = true;
         setBusy(true);
         setNotice(null);
@@ -3281,19 +3602,6 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
             if (!removed && failure !== null) throw failure;
             if (!removed) throw new Error(tr('bot.notRefreshed'));
             close();
-          } else if (isMemory) {
-            const response = await settingsRequest(MEMORY_URL, { method: 'PUT', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ identityId: identity.id, expectedText: memoryBase, text: memory }) });
-            if (response.status === 409 && response.data?.code === 'memory-conflict' && typeof response.data.current?.text === 'string') {
-              store.patchMemory(identity.id, response.data.current);
-              return;
-            }
-            if (!response.ok || response.data?.ok !== true) throw new Error(response.data?.message ?? `HTTP ${response.status}`);
-            const { text, bytes, notes } = response.data;
-            setMemoryBase(text);
-            setMemory(text);
-            store.patchMemory(identity.id, { text, bytes, notes });
-            setNotice({ text: tr('memory.saved'), tone: 'ok' });
           } else {
             const saved = await writeBotSettings(creating ? undefined : identity.id, creating ? draft : patch);
             const values = botSettingsForm(saved);
@@ -3307,7 +3615,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         } catch (error) {
           const uncertain = error?.code === 'settings-unconfirmed';
           if (uncertain) { setUnconfirmed(true); void store.load(true); }
-          const key = uncertain ? 'bot.unconfirmed' : removing ? 'identity.removeFailed' : isMemory ? 'memory.saveFailed' : creating ? 'identity.createFailed' : 'identity.saveFailed';
+          const key = uncertain ? 'bot.unconfirmed' : removing ? 'identity.removeFailed' : creating ? 'identity.createFailed' : 'identity.saveFailed';
           setNotice({ text: tr(key, { message: messageOf(error) }), tone: 'error' });
         } finally {
           saving.current = false;
@@ -3343,7 +3651,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         h('section', { className: 'pagent-settings-group' }, h('h3', null, tr('bot.identityGroup')),
           h('div', { className: 'pagent-settings-rows' },
             row('persona', tr('bot.persona'), tr('bot.personaHint'), 'persona'),
-            row('memory', tr('memory.title'), tr('bot.memoryHint', { count: liveMemory?.notes ?? countNoteLines(memoryBase) }), 'memory'),
+            row('memory', tr('memory.title'), tr('bot.memoryHint', { count: liveIdentity?.memory?.notes ?? identity?.memory?.notes ?? 0 }), 'memory'),
           )),
         h('section', { className: 'pagent-settings-group' }, h('h3', null, tr('bot.notifications')),
           h('div', { className: 'pagent-settings-rows' }, row('notifications', tr('bot.taskNotifications'), savedRun ? tr('bot.enabledCount', { count: notificationCount }) : tr('bot.noticeHint'), 'bell'))),
@@ -3401,19 +3709,13 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
           h('div', { className: 'pagent-settings-rows' }, rows));
       }
       else if (section === 'persona') content = h(React.Fragment, null, field('userName', 80), field('persona', 6000, true));
-      else if (section === 'memory') content = h(React.Fragment, null,
-        h('p', { className: 'pagent-hint' }, tr('memory.description')),
-        h('label', { className: 'pagent-field' }, h('span', { className: 'pagent-label' }, tr('memory.title')),
-          h('textarea', { className: 'pagent-textarea pagent-mono', value: memory, rows: 10, disabled: busy, placeholder: tr('memory.placeholder'), onChange: (event) => { setMemory(event.target.value); setNotice(null); } })),
-        h('p', { className: 'pagent-hint' }, tr('memory.counter', { ...memoryStats, max: memoryMax })),
-        memoryStats.bytes > memoryMax ? h('p', { className: 'pagent-error', role: 'status' }, tr('memory.tooLarge', { max: memoryMax })) : null,
-        memoryChanged ? h('div', { className: 'pagent-error', role: 'status' }, tr('bot.memoryConflict'), ' ',
-          h('button', { type: 'button', className: 'pagent-button', onClick: refreshMemory }, tr('bot.reloadMemory'))) : null);
+      else if (section === 'memory') content = h(MemoryNotesPane, { notes: memoryNotes, tr, busy,
+        onNavigate: (page, topic = null) => requestLeave({ page, topic }), onUndo: (changeId) => void saveMemory(changeId), onEdit: () => setNotice(null) });
       else content = h(React.Fragment, null,
         h('p', { className: 'pagent-remove-title' }, tr('identity.removeTitle', { name: identity.name })),
         h('p', { className: 'pagent-hint' }, tr('identity.removeText')), h('p', { className: 'pagent-hint' }, tr('identity.removeNote')));
 
-      const cannotSubmit = busy || closing || unconfirmed || (section === 'memory' ? !dirty || memoryChanged || memoryStats.bytes > memoryMax :
+      const cannotSubmit = busy || closing || unconfirmed || (section === 'memory' ? memoryInput === null :
         runtimeSection ? runtimeBase === null || !dirty : !editable || (section !== 'remove' && (!dirty || !draft.name.trim())));
       const buttonKey = section === 'remove' ? (busy ? 'identity.removing' : 'identity.removeConfirm') :
         section === 'memory' ? (busy ? 'memory.saving' : 'memory.save') : creating ? (busy ? 'identity.creating' : 'identity.create') : busy ? 'identity.saving' : 'identity.save';
@@ -3422,7 +3724,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
         onClick: (event) => { if (event.target === event.currentTarget) requestLeave('close'); } },
         h('form', { className: 'pagent-settings-frame', onSubmit: submit, 'aria-busy': busy || undefined },
           h('header', { className: 'pagent-settings-head' },
-            section !== 'root' && !creating ? h('button', { type: 'button', className: 'pagent-settings-icon', disabled: busy, title: tr('bot.back'), 'aria-label': tr('bot.back'), onClick: () => requestLeave('root') }, h(BotIcon, { icon: 'back' })) : null,
+            section !== 'root' && !creating ? h('button', { type: 'button', className: 'pagent-settings-icon', disabled: busy, title: tr('bot.back'), 'aria-label': tr('bot.back'), onClick: goBack }, h(BotIcon, { icon: 'back' })) : null,
             h('div', { className: 'pagent-settings-heading' }, h('h2', null, title), !creating ? h('span', null, base.name) : null),
             h('button', { ref: cross, type: 'button', className: 'pagent-settings-icon', disabled: busy, title: tr('bot.close'), 'aria-label': tr('bot.close'), onClick: () => requestLeave('close') }, h(BotIcon, { icon: 'close' })),
           ),
@@ -3440,8 +3742,8 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
             h('button', { className: 'pagent-button pagent-button-danger', type: 'button', onClick: () => leave(confirmLeave) }, tr('bot.discard')),
           ) : section === 'root' ? null : h('footer', { className: 'pagent-settings-foot' },
             notice === null ? h('span', null) : h('p', { role: notice.tone === 'error' ? 'alert' : 'status', className: 'pagent-message', 'data-tone': notice.tone }, notice.text),
-            h('button', { className: 'pagent-button', type: 'button', disabled: busy, onClick: () => requestLeave(creating ? 'close' : 'root') }, tr(creating ? 'identity.createCancel' : 'bot.back')),
-            h('button', { className: `pagent-button ${section === 'remove' ? 'pagent-button-danger' : 'pagent-button-primary'}`, type: 'submit', disabled: cannotSubmit }, tr(buttonKey)),
+            h('button', { className: 'pagent-button', type: 'button', disabled: busy, onClick: goBack }, tr(creating ? 'identity.createCancel' : 'bot.back')),
+            section === 'memory' && !memoryEditing ? null : h('button', { className: `pagent-button ${section === 'remove' ? 'pagent-button-danger' : 'pagent-button-primary'}`, type: 'submit', disabled: cannotSubmit }, tr(buttonKey)),
           ),
         ),
       );
@@ -4948,6 +5250,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
       /** Work panel selection, answer request, and private navigation policy. */
       __work: { visibleHandoffs, handoffAnswerBody, isWorkSession, realSessionFor },
       __botSettings: { botSidebarOptions, visibleSidebarBots, botSettingsForm, botSettingsPatch, runtimeSettingsPatch, botRuntimeResponse, collectBotNotices },
+      __memoryNotes: { memoryTopicName, memoryNotesResponse, memoryEditorAt, memoryEditorRead, memoryEditorRebase, memoryWriteBody },
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en: EN, zh: ZH }), 'personal-agent: dictionaries');
 

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WeCom long connection",
+    "description": "Connect a WeCom AI bot with its Bot ID and Secret. Reply to private text messages from allowlisted UserIDs, optionally as a personal agent identity. No public callback URL is needed."
+  }
+}

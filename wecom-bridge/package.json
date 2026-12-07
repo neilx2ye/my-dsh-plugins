@@ -1,0 +1,25 @@
+{
+  "name": "@local/wecom-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Connect a WeCom AI bot to DSH over the official WebSocket long connection.",
+  "engines": { "node": ">=22" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "lib/*.js", "locale/*.json", "icon.svg", "README.md"],
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@wecom/aibot-node-sdk": "1.0.7" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-settings-general"]
+    }
+  }
+}

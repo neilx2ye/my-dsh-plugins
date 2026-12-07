@@ -41,15 +41,22 @@ test('the Host seam keeps identity metadata narrow and mints detached personal S
   assert.deepEqual(first, [{ id: 'ada', name: 'Ada', role: 'Planner' }, { id: 'li', name: 'Li', role: 'Restorer' }]);
   first[1].name = 'not mutable through service';
   assert.equal(service.listIdentities()[1].name, 'Li');
-  assert.deepEqual(Object.keys(service).sort(), ['createSession', 'listIdentities']);
+  assert.deepEqual(Object.keys(service).sort(), ['channelForCwd', 'createSession', 'listIdentities', 'supportsChannel']);
+  assert.equal(service.supportsChannel('wecom'), true);
+  assert.equal(service.supportsChannel('anything-else'), false);
   assert.deepEqual(await service.createSession({ identityId: 'li', channel: 'weixin' }), { sessionId: 'session-1' });
   assert.deepEqual(await service.createSession({ identityId: 'li', channel: 'weixin' }), { sessionId: 'session-2' });
   assert.deepEqual(await service.createSession({ identityId: 'ada', channel: 'weixin' }), { sessionId: 'session-3' });
+  assert.deepEqual(await service.createSession({ identityId: 'li', channel: 'wecom' }), { sessionId: 'session-4' });
   const cwd = join(dir, 'channels', 'weixin', 'li');
+  const wecomCwd = join(dir, 'channels', 'wecom', 'li');
+  assert.equal(service.channelForCwd(wecomCwd), 'wecom');
+  assert.equal(recordForCwd(wecomCwd), records[1]);
   assert.deepEqual(calls, [
     { cwd, agentPreset: 'personal' },
     { cwd, agentPreset: 'personal' },
     { cwd: join(dir, 'channels', 'weixin', 'ada'), agentPreset: 'personal' },
+    { cwd: wecomCwd, agentPreset: 'personal' },
   ]);
   const reopened = harness(dir);
   assert.equal(reopened.recordForCwd(cwd), records[1]);
@@ -66,7 +73,7 @@ test('rejects unknown identity, unsupported transport, missing preset, and cance
   const { service, calls, abort } = harness(dir);
   const request = { identityId: 'li', channel: 'weixin' };
   await assert.rejects(service.createSession({ ...request, identityId: '../li' }), { code: 'unknown-identity' });
-  await assert.rejects(service.createSession({ ...request, channel: 'wecom' }), { code: 'unsupported-channel' });
+  await assert.rejects(service.createSession({ ...request, channel: 'anything-else' }), { code: 'unsupported-channel' });
   await assert.rejects(service.createSession({ ...request, signal: AbortSignal.abort() }), { name: 'AbortError' });
   abort.abort();
   await assert.rejects(service.createSession(request), { name: 'AbortError' });
