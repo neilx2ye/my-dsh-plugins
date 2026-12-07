@@ -15,13 +15,12 @@
  * a lapse nor a rotation turns into a "sign in again" prompt while the refresh
  * token is still good.
  *
- * Other routes in this profile (Aliyun MaaS, DeepSeek) publish no comparable
- * quota, so the route answers `available: false` for the page to render
- * nothing rather than a zero it cannot justify.
+ * Kimi Code has a separate usage endpoint and credential. Never use the Codex
+ * reading for another provider, even while that provider is unavailable.
  */
+import { configuredPiRoute, createKimiReader } from './kimi.js'
 
-/** Services this bundle needs from the Web Host composition. */
-export const inject = ['connection', 'credentials']
+export const inject = ['connection', 'credentials', 'llm', 'loader']
 
 /** Credential record the pi-ai Codex route authenticates with. */
 const KEY = 'llm-pi-ai/openai-codex'
@@ -281,13 +280,30 @@ export function apply(ctx, config) {
     return pending
   }
 
+  const serveKimi = createKimiReader(ctx, cacheMs, TIMEOUT_MS)
   ctx.effect(() => ctx.connection.fetch.register({
     path: ROUTE,
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: async (request) => {
-      const force = new URL(request.url).searchParams.get('fresh') === '1'
-      return Response.json(await serve(force), { headers: { 'cache-control': 'no-store' } })
+      const json = (value, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
+      const site = request.headers?.get('sec-fetch-site')
+      if (site != null && site !== 'same-origin') return json({ available: false }, 403)
+      const params = new URL(request.url).searchParams
+      const provider = params.get('provider') ?? 'openai-codex'
+      const force = params.get('fresh') === '1'
+      if (provider === 'openai-codex') {
+        const route = configuredPiRoute(ctx, provider)
+        if (route?.base !== 'https://chatgpt.com/backend-api' || route.profile.apiKeyEnv != null) {
+          return json({ available: false, reason: 'UNSUPPORTED', provider })
+        }
+        return json({ ...await serve(force), provider })
+      }
+      if (provider === 'kimi-coding') {
+        const value = await serveKimi(force).catch(() => ({ available: false, reason: 'FAILED' }))
+        return json({ ...value, provider })
+      }
+      return json({ available: false, reason: 'UNSUPPORTED' })
     },
   }), 'model-quota: quota route')
 }

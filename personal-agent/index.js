@@ -44,6 +44,7 @@ import {
   WAIT_CANCELLED,
 } from './lib/direct-message.js';
 import { createActivityLog } from './lib/activity.js';
+import { CHANNEL_SERVICE, createChannelRegistry } from './lib/channels.js';
 import { conversationsToClear } from './lib/conversations.js';
 import { openHandoffStore } from './lib/handoff-store.js';
 import { BotRuntimeError, botNotices, boundedBotLookup, createBotRuntimeStore, flattenBotModelCatalog, normalizeBotRuntimePatch, seedBotModel, validateBotModel } from './lib/bot-runtime.js';
@@ -56,8 +57,8 @@ import {
   Config,
   composeIdentitySection,
   composeMemorySection,
+  createManagedIdentity,
   mergeIdentity,
-  normalizeIdentity,
   parseConfig,
   serializeIdentity,
 } from './lib/identity.js';
@@ -1170,7 +1171,7 @@ export function apply(ctx, rawConfig) {
   // Multi-agent group replies are counted when they are appended to the feed.
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'assistant/message') return;
-    if (session.header.origin === 'subagent' || session.header.parentSession !== undefined) return;
+    if (session.header.origin === 'subagent' || session.header.parentSession !== undefined || isChannelSession(session)) return;
     if (event.surfaceOp === 'replace') return;
     if (assistantText(event) === '') return;
     const group = groups.get(session.id) ?? groupForCwd(session.header.cwd);
@@ -1299,6 +1300,25 @@ export function apply(ctx, rawConfig) {
     logger?.warn?.(`personal-agent: could not create its data directory: ${messageOf(error)}`);
   }
 
+  const channelLifetime = new AbortController();
+  let channelDataDir;
+  try {
+    channelDataDir = realpathSync(dataDir);
+  } catch {
+    channelDataDir = resolve(dataDir);
+  }
+  const channelRegistry = createChannelRegistry({
+    dataDir: channelDataDir,
+    records,
+    controller: () => ctx.get('agentPresets') === undefined ? undefined : ctx.get('sessionController'),
+    lifetime: channelLifetime.signal,
+  });
+  const isChannelSession = (session) => channelRegistry.isChannelCwd(session?.header?.cwd);
+  // The bundle's provider is a Host row in the root's shared isolation scope.
+  // `provide` registers a fiber-owned service visible from root and siblings.
+  ctx.provide(CHANNEL_SERVICE, channelRegistry.service);
+  ctx.effect(() => () => channelLifetime.abort(), 'personal-agent: channel lifecycle');
+
   const stateFile = join(dataDir, 'state.json');
   const states = readState(stateFile);
   /** Live home details by identity id. */
@@ -1315,11 +1335,12 @@ export function apply(ctx, rawConfig) {
   }
 
   /**
-   * Choose the identity whose home contains a working directory.
-   * @param cwd - effective working directory, or undefined.
-   * @returns the nearest identity record, or the first identity as fallback.
+   * Resolve a channel directory first, then the nearest identity web home.
+   * @param cwd - working directory, or undefined.
+   * @returns the identity record, or undefined outside a configured identity.
    */
   function recordForCwd(cwd) {
+    if (channelRegistry.isChannelCwd(cwd)) return channelRegistry.recordForCwd(cwd);
     if (typeof cwd === 'string' && cwd !== '') {
       let nearest;
       for (const record of records) {
@@ -1387,7 +1408,7 @@ export function apply(ctx, rawConfig) {
    * @returns the group or undefined.
    */
   function groupForAgent(agent, source) {
-    if (agent === undefined) return undefined;
+    if (agent === undefined || isChannelSession(agent.session)) return undefined;
     const participant = participantSessions.get(agent.session.id);
     if (participant !== undefined) return participant.group;
     const registered = groups.get(agent.session.id);
@@ -1403,6 +1424,7 @@ export function apply(ctx, rawConfig) {
    */
   function recordForAgent(agent, source) {
     if (agent === undefined) return undefined;
+    if (isChannelSession(agent.session)) return channelRegistry.recordForCwd(agent.session.header.cwd);
     const participant = participantSessions.get(agent.session.id);
     if (participant !== undefined) return records.find((record) => record.identity.id === participant.identityId);
     const group = groupForAgent(agent, source);
@@ -1419,7 +1441,7 @@ export function apply(ctx, rawConfig) {
    */
   function recordForExec(exec) {
     const record = recordForAgent(exec.agent, ctx);
-    if (record === undefined) {
+    if (record === undefined || isChannelSession(exec.agent?.session)) {
       throw new Error('This conversation is not running inside a personal identity home. Open an identity from the sidebar first.');
     }
     return record;
@@ -1446,7 +1468,7 @@ export function apply(ctx, rawConfig) {
   const ordinaryIdentity = (agent) => {
     const session = agent?.session;
     if (!session || session.header.origin === 'subagent' || session.header.parentSession !== undefined ||
-        groupForAgent(agent, ctx) !== undefined || workSessionTaskId(session.id) !== undefined) return undefined;
+        isChannelSession(session) || groupForAgent(agent, ctx) !== undefined || workSessionTaskId(session.id) !== undefined) return undefined;
     // Effective cwd can change; it must not grant another identity’s authority.
     return recordForCwd(session.header.cwd);
   };
@@ -1513,7 +1535,7 @@ export function apply(ctx, rawConfig) {
       if (found.error) throw found.error;
       const agent = found.agent;
       if (!workspace.sessionIds.includes(sessionId) || registry.archivedSessionIds.includes(sessionId) ||
-          recordForCwd(agent.session.header.cwd) !== record || agent.session.header.origin === 'subagent' ||
+          isChannelSession(agent.session) || recordForCwd(agent.session.header.cwd) !== record || agent.session.header.origin === 'subagent' ||
           agent.session.header.parentSession !== undefined || groupForAgent(agent, ctx) !== undefined) {
         throw new HandoffError('handoff-session-owner', 'The conversation no longer belongs to the recorded identity.');
       }
@@ -1562,21 +1584,26 @@ export function apply(ctx, rawConfig) {
     const install = (agent) => {
       if (installs.has(agent)) return;
       const record = recordForAgent(agent, scope);
-      // Project conversations keep their coding-agent behavior. Only sessions
-      // living in an identity's home receive that identity's persona and memory.
+      // Projects retain their ordinary behavior. Owned sessions receive the
+      // identity's persona; private memory stays in the native conversations.
       if (record === undefined) return;
       try {
+        const channel = isChannelSession(agent.session) ? 'weixin' : undefined;
         const fiber = agent.ctx.inject(['systemPrompt'], (scoped) => {
           scoped.systemPrompt.section({
             name: 'personal-agent:identity',
             order: IDENTITY_SECTION_ORDER,
-            text: () => composeIdentitySection(record.identity, { siblingCount: records.length }),
+            text: () => composeIdentitySection(record.identity, { siblingCount: records.length, channel }),
           });
-          scoped.systemPrompt.section({
-            name: 'personal-agent:memory',
-            order: MEMORY_SECTION_ORDER,
-            text: () => (settings.memory.includeInPrompt ? composeMemorySection(record.identity, record.store.read()) : ''),
-          });
+          // External channels inherit the identity's explicit persona, not its
+          // private notes or web transcript. Tool execution is the bridge's policy.
+          if (channel === undefined) {
+            scoped.systemPrompt.section({
+              name: 'personal-agent:memory',
+              order: MEMORY_SECTION_ORDER,
+              text: () => (settings.memory.includeInPrompt ? composeMemorySection(record.identity, record.store.read()) : ''),
+            });
+          }
           const group = groupForAgent(agent, scope);
           if (group !== undefined && Array.isArray(group.participantIds)) {
             const participants = group.participantIds
@@ -1852,7 +1879,7 @@ export function apply(ctx, rawConfig) {
   }
 
   ctx.inject(['tools'], (scope) => {
-    const whenIdentity = ({ agent }) => recordForAgent(agent, ctx) !== undefined;
+    const whenIdentity = ({ agent }) => recordForAgent(agent, ctx) !== undefined && !isChannelSession(agent.session);
     // Only a legacy host-and-guests group uses the moderator tool. A
     // multi-agent group has no host, so no participant may speak for another.
     const whenGroupHost = ({ agent }) => {
@@ -1977,7 +2004,7 @@ export function apply(ctx, rawConfig) {
      */
     const install = (agent) => {
       if (installs.has(agent)) return;
-      if (recordForAgent(agent, scope) === undefined) return;
+      if (recordForAgent(agent, scope) === undefined || isChannelSession(agent.session)) return;
       if (agent.session.origin === 'subagent' || groupForAgent(agent, scope) !== undefined) return;
       if (workSessionTaskId(agent.session.id) !== undefined) {
         if (!delegationGates.has(agent)) delegationGates.set(agent, gateFor(agent));
@@ -2302,6 +2329,7 @@ export function apply(ctx, rawConfig) {
    * @returns whether the directory is an identity or group home.
    */
   function personalAllowedFor(cwd) {
+    if (channelRegistry.isChannelCwd(cwd)) return channelRegistry.recordForCwd(cwd) !== undefined;
     return personalPresetAllowed(cwd, {
       identityHomes: records.map((record) => record.canonicalHome),
       groupsRoot,
@@ -2703,7 +2731,7 @@ export function apply(ctx, rawConfig) {
             try {
               if (updateId === undefined) {
                 const used = new Set(settings.identities.map((identity) => identity.id));
-                target = normalizeIdentity({ ...patch, home: '', memoryFile: '' }, { used });
+                target = createManagedIdentity(patch, used);
                 nextIdentities = [...settings.identities, target];
               } else {
                 const current = settings.identities.find((identity) => identity.id === updateId);

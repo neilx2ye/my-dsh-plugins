@@ -17,6 +17,8 @@
  * locations (see `lib/paths.js`). New configurations use `identities:`.
  */
 
+import { randomBytes } from 'node:crypto';
+
 import { LEGACY_IDENTITY_ID } from './paths.js';
 
 /** Longest accepted identity name, in code points. */
@@ -157,12 +159,10 @@ function slugBase(name) {
 }
 
 /**
- * Choose an unused identity id for a display name.
- * @param name - identity name.
- * @param used - ids already taken, mutated with the chosen id.
- * @returns the id.
+ * Deterministic fallback for existing hand-written profile rows with no id.
+ * Never use this to allocate an identity from the user-facing manager.
  */
-export function nextIdentityId(name, used) {
+function legacyImplicitId(name, used) {
   const base = slugBase(name);
   if (!used.has(base)) {
     used.add(base);
@@ -174,6 +174,21 @@ export function nextIdentityId(name, used) {
       used.add(candidate);
       return candidate;
     }
+  }
+  throw new Error('personal-agent: cannot allocate another identity id');
+}
+
+/**
+ * Mint a manager-created identity once, independently of previously used names.
+ * The route persists this id with the profile; clients cannot request reusing a
+ * retired id. The slug is decorative; 128 random bits distinguish identities.
+ */
+export function createManagedIdentity(raw, used = new Set()) {
+  const name = readString(raw?.name, DEFAULT_IDENTITY.name, 'identity.name', NAME_MAX, false);
+  const prefix = slugBase(name).slice(0, 15).replace(/-+$/, '');
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const id = `${prefix}-${randomBytes(16).toString('hex')}`;
+    if (!used.has(id)) return normalizeIdentity({ ...raw, name, home: '', memoryFile: '' }, { id, used });
   }
   throw new Error('personal-agent: cannot allocate another identity id');
 }
@@ -195,7 +210,7 @@ export function normalizeIdentity(raw, options = {}) {
     id = readString(source.id, '', 'identity.id', 48, false).toLowerCase();
     if (used.has(id)) throw new Error(`personal-agent: duplicate identity id "${id}"`);
   } else {
-    id = nextIdentityId(readString(source.name, DEFAULT_IDENTITY.name, 'identity.name', NAME_MAX, false), used);
+    id = legacyImplicitId(readString(source.name, DEFAULT_IDENTITY.name, 'identity.name', NAME_MAX, false), used);
   }
   if (!ID_PATTERN.test(id)) {
     throw new Error(`personal-agent: config.identity.id "${id}" must be lowercase letters, digits, and hyphens (at most 48)`);
@@ -362,6 +377,7 @@ function userLabelOf(identity) {
  * generic framing explicitly instead of assuming it is absent.
  * @param identity - normalized identity.
  * @param options.siblingCount - how many identities this profile hosts.
+ * @param options.channel - when `weixin`, use channel-specific privacy and chat guidance.
  * @returns the system-prompt section text.
  */
 export function composeIdentitySection(identity, options = {}) {
@@ -373,6 +389,17 @@ export function composeIdentitySection(identity, options = {}) {
     'The user is a person and you are their assistant. Never reverse these roles, do not call the user an assistant or an AI, and never answer as if you were the user.',
     '',
   ];
+  if (options.channel === 'weixin') {
+    parts.push(
+      `This is a private WeChat text conversation, separate from the user's web conversations. Speak in the first person as ${identity.name}, address the user directly, and match their language.`,
+      '',
+      'Stay in text-chat mode. This conversation does not have access to the identity’s web conversation history, files, or long-term memory. Do not claim to read or save them, execute tools, or take actions outside the chat.',
+    );
+    if (identity.persona !== '') {
+      parts.push('', 'How the user asked you to carry yourself, in their own words:', identity.persona);
+    }
+    return parts.join('\n');
+  }
   if (siblings > 1) {
     parts.push(
       `This Harness profile hosts several personal agents; you are one of them. The user chooses whom to talk to from the sidebar. In this conversation you are ${identity.name}, and only your own home and memory apply. Never answer as another identity or mix their memories in.`,

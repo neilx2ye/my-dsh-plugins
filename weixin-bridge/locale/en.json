@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WeChat bot",
+    "description": "Scan in WeChat to link a personal bot, then choose which DSH identity answers. Private text chats use official iLink long polling without a public webhook."
+  }
+}

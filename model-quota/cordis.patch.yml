@@ -1,4 +1,4 @@
-# Remaining ChatGPT / Codex subscription quota under the composer.
+# Subscription quota for the active model provider, under the composer.
 - insert:
     - id: model-quota
       name: '@local/model-quota'

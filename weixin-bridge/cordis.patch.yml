@@ -1,0 +1,4 @@
+- insert:
+    - id: weixin-bridge
+      name: '@local/weixin-bridge'
+      config: {}

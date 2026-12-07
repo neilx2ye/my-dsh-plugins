@@ -220,6 +220,27 @@ status, and opening a new tab does not replay old notices. This is independent
 of the system/Web Push notification plugin. These runtime settings are stored
 per identity in the profile's `bot-runtime.json`.
 
+### Host channel integration
+
+A sibling Host plugin can obtain `ctx.get('personalAgentChannels')`. It exposes
+`listIdentities()` (`{ id, name, role }[]`) and
+`createSession({ identityId, channel: 'weixin', signal })` (`Promise<{ sessionId }>`).
+An unknown identity throws `unknown-identity`, unsupported channels throw
+`unsupported-channel`, and a missing session service or unusable preset reports
+`channel-unavailable`. The bridge owns account authorization, identity
+selection, conversation reuse, and tool-execution policy. Web-created identities
+get a fresh ID even when a deleted identity had the same name. When editing the
+profile by hand, keep an explicit stable ID per identity: reusing an ID means
+reconnecting the same identity, including any channel bindings to that ID.
+Older profile entries without an ID keep their legacy generated IDs.
+
+Each create starts a fresh `personal` Session in a dedicated identity/channel
+working directory, without joining the identity's web workspace or changing its
+latest conversation. The Session uses that identity's profile instructions and
+model-selection defaults, but it does not import web chat history or inject the
+identity's private memory. It does not use web unread counters, `/new`, or the
+Bot handoff queues. Existing Sessions retain their recorded model selections.
+
 ## Configuration
 
 Identities are configuration, not a separate database, so they survive upgrades

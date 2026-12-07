@@ -7,9 +7,9 @@ import {
   DEFAULT_MEMORY_POLICY,
   composeIdentitySection,
   composeMemorySection,
+  createManagedIdentity,
   mergeIdentity,
   mergeMemoryPolicy,
-  nextIdentityId,
   normalizeIdentity,
   parseConfig,
   serializeIdentity,
@@ -106,10 +106,21 @@ test('autoOpen defaults to true and rejects a non-boolean value', () => {
   assert.throws(() => parseConfig({ autoOpen: 'yes' }), /autoOpen must be a boolean/);
 });
 
-test('nextIdentityId skips ids already in use', () => {
-  const used = new Set(['ada', 'ada-2']);
-  assert.equal(nextIdentityId('Ada', used), 'ada-3');
-  assert.equal(nextIdentityId('小满', new Set()), 'agent');
+test('manager-created identities cannot reuse a retired id, including names sharing a slug', () => {
+  const first = createManagedIdentity({ name: '小满', id: 'agent', home: '/custom', memoryFile: '/custom.md' });
+  const sameNameAfterDeletingFirst = createManagedIdentity({ name: '小满', id: first.id });
+  const anotherNonLatinName = createManagedIdentity({ name: '小雪' });
+  for (const id of [first.id, sameNameAfterDeletingFirst.id, anotherNonLatinName.id]) {
+    assert.match(id, /^agent-[a-f0-9]{32}$/);
+  }
+  assert.equal(new Set([first.id, sameNameAfterDeletingFirst.id, anotherNonLatinName.id]).size, 3);
+  assert.notEqual(createManagedIdentity({ name: 'Ada' }).id, createManagedIdentity({ name: 'Ada' }).id);
+  assert.equal(first.name, '小满');
+  assert.equal(first.home, '');
+  assert.equal(first.memoryFile, '');
+  assert.equal(mergeIdentity(first, { name: 'Renamed' }).id, first.id);
+  assert.equal(parseConfig({ identities: [serializeIdentity(first)] }).identities[0].id, first.id);
+  assert.equal(parseConfig({ identities: [{ name: '小满' }] }).identities[0].id, 'agent');
 });
 
 test('a page edit merges over one identity and preserves its paths', () => {

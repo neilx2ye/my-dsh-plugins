@@ -25,6 +25,9 @@ function mount(initial, handler, staleRead) {
   let firstRead = staleRead !== undefined
   const routes = []
   const ctx = {
+    llm: { listConfigurableProviders: () => [{ provider: 'openai-codex', settingsNs: 'llm-pi-ai', defaultBaseURL: 'https://chatgpt.com/backend-api' }] },
+    loader: { entries: () => [{ options: { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai' },
+      fiber: { effectiveConfig: { providers: { get: () => ({ 'openai-codex': {} }) } } } }] },
     credentials: {
       readRecord: async () => {
         if (firstRead) {

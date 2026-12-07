@@ -1,9 +1,9 @@
 {
   "name": "@local/model-quota",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Remaining ChatGPT / Codex subscription quota in the composer dock, beside the token-usage pills.",
+  "description": "Shows Codex or Kimi Code subscription quota for the current conversation's model provider.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -12,6 +12,7 @@
   },
   "files": [
     "index.js",
+    "kimi.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -26,7 +27,8 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-ui-chat"
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-model-selection"
       ]
     }
   }

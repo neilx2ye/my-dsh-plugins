@@ -8,12 +8,12 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `command-runner/` | `@local/command-runner` | 0.2.0 | Floating, tabbed shell window in DSH Web: one command at a time — a new command stops the previous one, and closing the window leaves the current one running |
 | `codex-images/` | `@local/codex-images` | 0.1.6 | Project image gallery and Codex generation with cross-project concurrency and same-project queuing |
 | `codex-login/` | `@local/codex-login` | 0.1.0 | **Sign in ChatGPT / Codex** from Settings → Models, so the `openai-codex` route spends the subscription instead of an API key; the device-code flow runs on the Host, the page never sees the token |
-| `model-quota/` | `@local/model-quota` | 0.1.0 | Remaining ChatGPT / Codex subscription quota as a pill in the composer dock, with a click-through panel and automatic token renewal |
+| `model-quota/` | `@local/model-quota` | 0.2.0 | Codex and Kimi Code subscription quota for the model provider selected in the conversation |
 | `git-explorer/` | `@local/git-explorer` | 0.5.2 | Git browser for the current workspace |
 | `mcp-settings/` | `@local/mcp-settings` | 0.1.1 | Manage MCP servers from DSH Web |
 | `user-switcher/` | `@local/user-switcher` | 0.2.2 | Linux: choose the account every Bash command runs as (`setpriv`), and open each account its own DSH instance with its own home |
 | `web-push-notify/` | `@local/web-push-notify` | 1.3.0 | Web Push task-completion notifications (Push API + Service Worker); notifies even while the page is in view, entry under **More** |
-| `personal-agent/` | `@local/personal-agent` | 0.7.0 | Personal Bots with independent homes, memory and model defaults, group chats, and asynchronous task handoffs tracked in Work |
+| `personal-agent/` | `@local/personal-agent` | 0.8.0 | Personal Bots with independent homes, memory, model defaults, task handoffs, and identity binding for external channels |
 | `system-usage/` | `@local/system-usage` | 1.1.0 | CPU, memory, and root-disk meter across the sidebar foot, with a hover readout and a click-to-refresh sample |
 | `workspace-upload/` | `@local/workspace-upload` | 0.3.0 | Upload files or whole folders into any workspace subfolder from the Files page, with live progress, replace/cancel prompts on name conflicts, and name-safe publishing |
 | `workspace-download/` | `@local/workspace-download` | 0.2.0 | Download a previewed file, any folder as ZIP (with an optional .git), or the whole workspace from the Files side panel, streamed by the Host |
@@ -22,6 +22,7 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `feishu-bridge/` | `@local/feishu-bridge` | 0.1.2 | Talk to the Harness from Feishu over a WebSocket long connection: one durable Session per chat, streamed replies, no public callback URL |
 | `codex-fast-mode/` | `@local/codex-fast-mode` | 0.2.1 | Per-conversation Fast Mode switch shown when an OpenAI Codex model is selected; supports Web subpaths and requires DSH 0.2.2-rc.5 |
 | `shopify-graphql/` | `@local/shopify-graphql` | 0.4.0 | Shopify Admin GraphQL with per-user store settings, write approval by default, and per-store policy controls |
+| `weixin-bridge/` | `@local/weixin-bridge` | 0.2.0 | WeChat Bot via iLink QR sign-in and outbound long polling, with optional Personal Agent identity binding |
 
 Each plugin is a plain npm package with a `dsh.bundle.patch` layer. Releases attach
 `npm pack` tarballs; DSH installs them straight from the release URL, so target devices
@@ -37,13 +38,13 @@ https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-dsh-artifacts-
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-model-quota-0.1.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-model-quota-0.2.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-git-explorer-0.5.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-mcp-settings-0.1.1.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-user-switcher-0.2.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-web-push-notify-1.3.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.33.0/local-personal-agent-0.7.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-personal-agent-0.8.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-system-usage-1.1.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-upload-0.3.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-download-0.2.0.tgz
@@ -51,6 +52,7 @@ https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-article-studio
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-cache-cleaner-0.1.1.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mode-0.2.1.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz
 ```
 
 After each install click **Enable now**, then restart `dsh web` when the profile has no HMR.
@@ -63,20 +65,21 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-model-quota-0.1.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-model-quota-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-git-explorer-0.5.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-mcp-settings-0.1.1.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-user-switcher-0.2.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-web-push-notify-1.3.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.33.0/local-personal-agent-0.7.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-personal-agent-0.8.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-system-usage-1.1.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-upload-0.3.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-workspace-download-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-article-studio-0.4.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-cache-cleaner-0.1.1.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mode-0.2.1.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
+  https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz
 ```
 
 Installing only records the dependency. To load a bundle, click **Enable now**, or append its
@@ -169,6 +172,7 @@ cache-cleaner/                  plugin source (Settings page: clear session/canv
 web-push-notify/                plugin source (Web Push notifications)
 codex-fast-mode/                plugin source (session-local Codex Fast Mode)
 shopify-graphql/                plugin source (Shopify Admin GraphQL and approval panel)
+weixin-bridge/                  plugin source (WeChat iLink Bot)
 tools/notify.py                 push a message to WeChat channels (config in notify.env)
 ```
 
