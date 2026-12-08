@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Save chat images",
+    "description": "In DSH Web, right-click a loaded chat image and choose ‘Save image to desktop…’. Confirm the filename and folder in the save dialog. Supported desktop browsers (such as Chrome and Edge) try to start the dialog on this device’s desktop. Other browsers can use the built-in Download action. The plugin saves the image available in DSH without re-encoding it, writing to the server, or saving automatically."
+  }
+}

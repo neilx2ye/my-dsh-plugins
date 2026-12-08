@@ -24,6 +24,8 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `shopify-graphql/` | `@local/shopify-graphql` | 0.4.0 | Shopify Admin GraphQL with per-user store settings, write approval by default, and per-store policy controls |
 | `weixin-bridge/` | `@local/weixin-bridge` | 0.2.0 | WeChat Bot via iLink QR sign-in and outbound long polling, with optional Personal Agent identity binding |
 | `wecom-bridge/` | `@local/wecom-bridge` | 0.1.0 | WeCom AI Bot over an outbound WebSocket, with a member allowlist and Personal Agent identity binding |
+| `private-image-transfer/` | `@local/private-image-transfer` | 1.0.0 | Encrypted browser-to-browser image transfer and opt-in desktop folder sync |
+| `save-chat-image/` | `@local/save-chat-image` | 1.0.0 | Save chat and preview images to the browser device via the local file picker |
 
 Each plugin is a plain npm package with a `dsh.bundle.patch` layer. Releases attach
 `npm pack` tarballs; DSH installs them straight from the release URL, so target devices
@@ -55,6 +57,8 @@ https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mod
 https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz
 ```
 
 After each install click **Enable now**, then restart `dsh web` when the profile has no HMR.
@@ -82,7 +86,9 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mode-0.2.1.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz
+  https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz
 ```
 
 Installing only records the dependency. To load a bundle, click **Enable now**, or append its
@@ -177,6 +183,8 @@ codex-fast-mode/                plugin source (session-local Codex Fast Mode)
 shopify-graphql/                plugin source (Shopify Admin GraphQL and approval panel)
 weixin-bridge/                  plugin source (WeChat iLink Bot)
 wecom-bridge/                   plugin source (WeCom AI Bot)
+private-image-transfer/        plugin source (private image transfer)
+save-chat-image/               plugin source (save loaded chat images locally)
 tools/notify.py                 push a message to WeChat channels (config in notify.env)
 ```
 

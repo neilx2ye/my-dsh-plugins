@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Private image transfer",
+    "description": "Open Private image transfer in the DSH Web sidebar to send yourself images without AI. Pair a browser on this DSH instance to open the same conversation. On a supported desktop browser, authorize a dedicated folder: removing or renaming a synced file removes the corresponding image from the private conversation. Sync pauses when the page is closed and never changes ordinary chats."
+  }
+}

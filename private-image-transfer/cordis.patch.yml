@@ -1,0 +1,3 @@
+- insert:
+    - id: local-private-image-transfer
+      name: '@local/private-image-transfer'
