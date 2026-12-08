@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Evoxt traffic",
+    "description": "Shows the Evoxt VPS traffic used percentage above device usage in the expanded sidebar. The host checks at :00 and :30, 08:00–23:30 Beijing time. Click the meter to configure the VPS and write-only API keys."
+  }
+}

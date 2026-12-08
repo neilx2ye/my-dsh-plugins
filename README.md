@@ -26,6 +26,7 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `wecom-bridge/` | `@local/wecom-bridge` | 0.1.0 | WeCom AI Bot over an outbound WebSocket, with a member allowlist and Personal Agent identity binding |
 | `private-image-transfer/` | `@local/private-image-transfer` | 1.0.0 | Encrypted browser-to-browser image transfer and opt-in desktop folder sync |
 | `save-chat-image/` | `@local/save-chat-image` | 1.0.0 | Save chat and preview images to the browser device via the local file picker |
+| `evoxt-traffic/` | `@local/evoxt-traffic` | 1.0.0 | Evoxt VPS bandwidth usage in the sidebar, with per-profile credentials |
 
 Each plugin is a plain npm package with a `dsh.bundle.patch` layer. Releases attach
 `npm pack` tarballs; DSH installs them straight from the release URL, so target devices
@@ -59,6 +60,7 @@ https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-
 https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.38.0/local-evoxt-traffic-1.0.0.tgz
 ```
 
 After each install click **Enable now**, then restart `dsh web` when the profile has no HMR.
@@ -88,7 +90,8 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz
+  https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.38.0/local-evoxt-traffic-1.0.0.tgz
 ```
 
 Installing only records the dependency. To load a bundle, click **Enable now**, or append its

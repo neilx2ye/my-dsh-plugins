@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Network traffic meter">
+  <g fill="none" stroke="#6689BC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 22V9m-4 4 4-4 4 4m8-4v13m-4-4 4 4 4-4"/>
+    <path d="M8 28h20" opacity=".55"/>
+    <path d="M8 28h12"/>
+  </g>
+</svg>
