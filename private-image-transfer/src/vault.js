@@ -56,8 +56,10 @@ export function createVaultCrypto() {
     if (!metadata || typeof metadata.name !== 'string' || !metadata.name || metadata.name.length > 240
       || !allowed.includes(metadata.mediaType) || !Number.isSafeInteger(metadata.bytes)
       || metadata.bytes <= 0 || metadata.bytes > maxBytes || !Number.isSafeInteger(metadata.time)
-      || metadata.time < 0 || metadata.time > 8.64e15) throw new Error('invalid-record');
-    return { name: metadata.name, mediaType: metadata.mediaType, bytes: metadata.bytes, time: metadata.time };
+      || metadata.time < 0 || metadata.time > 8.64e15
+      || (metadata.caption !== undefined && (typeof metadata.caption !== 'string' || metadata.caption.length > 180))) throw new Error('invalid-record');
+    return { name: metadata.name, mediaType: metadata.mediaType, bytes: metadata.bytes, time: metadata.time,
+      ...(metadata.caption && { caption: metadata.caption }) };
   }
 
   async function encrypt(vault, id, fields, data) {

@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createDesktopSink } from './desktop.js';
+import { createVaultCrypto } from './src/vault.js';
 
 export const inject = ['connection', 'profileContext'];
 export const routePath = '/api/local-private-image-transfer.v1';
@@ -11,6 +13,7 @@ const maxMetadataBytes = 2048;
 const maxVaultBytes = 64 * 1024 * 1024;
 const maxImages = 100;
 const maxVaults = 16;
+const { allowed, matchesImage } = createVaultCrypto();
 const responseHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 
 const reply = (status, code) => new Response(null, {
@@ -21,10 +24,10 @@ class Rejected extends Error {
   constructor(status, code) { super(code); this.status = status; }
 }
 
-async function readExact(request) {
+async function readExact(request, min = 29, max = maxImageBytes) {
   const declared = request.headers.get('content-length');
   const bytes = declared === null ? undefined : Number(declared);
-  if (!request.body || (bytes !== undefined && (!Number.isSafeInteger(bytes) || bytes < 29 || bytes > maxImageBytes))) {
+  if (!request.body || (bytes !== undefined && (!Number.isSafeInteger(bytes) || bytes < min || bytes > max))) {
     throw new Rejected(413, 'image-size');
   }
   const chunks = [];
@@ -35,14 +38,14 @@ async function readExact(request) {
       request.signal.throwIfAborted();
       const { done, value } = await reader.read();
       if (done) break;
-      if (value.byteLength > (bytes ?? maxImageBytes) - offset) throw new Rejected(413, 'image-size');
+      if (value.byteLength > (bytes ?? max) - offset) throw new Rejected(413, 'image-size');
       chunks.push(value);
       offset += value.byteLength;
     }
   } finally {
     reader.releaseLock();
   }
-  if (offset < 29 || (bytes !== undefined && offset !== bytes)) throw new Rejected(400, 'image-size');
+  if (offset < min || (bytes !== undefined && offset !== bytes)) throw new Rejected(400, 'image-size');
   return Buffer.concat(chunks, offset);
 }
 
@@ -87,11 +90,48 @@ async function fileInfo(path, full = false) {
   }
 }
 
-export function createHandler(root) {
+export function createHandler(root, { desktop, clock = Date.now } = {}) {
   // Serialize metadata, quota decisions and publications. Read incoming bytes
   // outside the serial section, but limit simultaneous accepted requests.
   let pending = 0;
   let tail = Promise.resolve();
+  const missing = new Map();
+  const mapPath = (dir, id) => join(dir, `${id}.desk`);
+  const missingKey = (dir, id) => `${dir}/${id}`;
+  async function mapped(dir, id) {
+    try { return await readFile(mapPath(dir, id), 'utf8'); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  async function remove(dir, id) {
+    const unlinkIfPresent = path => unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await unlinkIfPresent(join(dir, `${id}.bin`));
+    await unlinkIfPresent(mapPath(dir, id));
+    missing.delete(missingKey(dir, id));
+  }
+  async function desktopRecord(dir, id, filename, signal, observed) {
+    if (!desktop) return { state: 'unavailable' };
+    if (!filename) return { state: 'pending' };
+    const key = missingKey(dir, id);
+    const status = observed ? observed.get(filename) ?? 'unavailable' : await desktop.status(filename, signal);
+    if (status !== 'missing') {
+      missing.delete(key);
+      return { state: status === 'present' ? 'saved' : 'unavailable', filename };
+    }
+    const now = clock();
+    const prior = missing.get(key);
+    if (prior !== undefined && now - prior >= 4000) {
+      signal.throwIfAborted();
+      if (await desktop.status(filename, signal) === 'missing') {
+        signal.throwIfAborted();
+        await remove(dir, id);
+        return undefined;
+      }
+      missing.delete(key);
+      return { state: 'unavailable', filename };
+    }
+    if (prior === undefined) missing.set(key, now);
+    return { state: 'missing', filename };
+  }
   async function locked(task) {
     const prior = tail;
     let release;
@@ -117,13 +157,24 @@ export function createHandler(root) {
     const { searchParams } = new URL(request.url);
     const op = searchParams.get('op');
     const id = searchParams.get('id');
-    if (op !== 'list' && op !== 'init' && (!id || !uuid.test(id) || !['read', 'put', 'remove'].includes(op))) return reply(400, 'bad-request');
+    if (!['list', 'init', 'clear'].includes(op) && (!id || !uuid.test(id) || !['read', 'put', 'remove', 'export'].includes(op))) return reply(400, 'bad-request');
+    if (op === 'export' && !desktop) return reply(503, 'desktop-unavailable');
     if (pending >= 8) return reply(429, 'busy');
     pending++;
     try {
       const dir = join(root, createHash('sha256').update(cap, 'ascii').digest('hex'));
       const record = id && uuid.test(id) ? join(dir, `${id}.bin`) : undefined;
-      let payload, meta;
+      let payload, meta, name, mediaType;
+      if (op === 'export') {
+        const encodedName = request.headers.get('x-dsh-transfer-name');
+        mediaType = request.headers.get('content-type');
+        if (!encodedName || encodedName.length > 560 || !/^[A-Za-z0-9_-]+$/u.test(encodedName) || !allowed.includes(mediaType)) {
+          return reply(400, 'image-type');
+        }
+        name = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(encodedName, 'base64url'));
+        payload = await readExact(request, 6, maxImageBytes - 28);
+        if (!matchesImage(payload, mediaType)) return reply(400, 'image-type');
+      }
       if (op === 'put') {
         meta = request.headers.get('x-dsh-transfer-meta');
         if (request.headers.get('content-type') !== 'application/octet-stream'
@@ -145,13 +196,51 @@ export function createHandler(root) {
           return reply(201);
         }
         if (op === 'remove') {
-          if (exists) await unlink(record).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+          if (exists) await remove(dir, id);
           return reply(204);
         }
-        if (!exists) return reply(404, op === 'read' ? 'missing' : 'vault-missing');
+        if (!exists) return reply(404, op === 'read' || op === 'export' ? 'missing' : 'vault-missing');
+        if (op === 'clear') {
+          // Only conversation records and their private tracking entries. Never
+          // invoke the desktop sink, delete the vault or change its pairing code.
+          const ids = new Set();
+          for (const entry of await readdir(dir, { withFileTypes: true })) {
+            const id = entry.name.replace(/\.(?:bin|desk)$/u, '');
+            if (entry.isFile() && entry.name !== id && uuid.test(id)) ids.add(id);
+          }
+          request.signal.throwIfAborted();
+          for (const id of ids) await remove(dir, id);
+          return reply(204);
+        }
         if (op === 'list') {
-          const encrypted = (await list(dir)).map(({ id, meta }) => ({ id, meta }));
-          return Response.json(encrypted, { headers: responseHeaders });
+          const encrypted = [];
+          const entries = await Promise.all((await list(dir)).map(async entry => ({
+            ...entry, filename: desktop ? await mapped(dir, entry.id) : undefined,
+          })));
+          const observed = desktop?.statuses ? await desktop.statuses(entries.map(entry => entry.filename).filter(Boolean), request.signal) : undefined;
+          request.signal.throwIfAborted();
+          for (const { id, meta, filename } of entries) {
+            const desktopState = await desktopRecord(dir, id, filename, request.signal, observed);
+            if (desktopState) encrypted.push({ id, meta, ...(desktop && { desktop: desktopState }) });
+          }
+          return Response.json(encrypted, { headers: { ...responseHeaders,
+             'x-dsh-transfer-desktop': desktop ? 'enabled' : 'disabled' } });
+        }
+        if (op === 'export') {
+          const info = await fileInfo(record);
+          if (info.size - info.meta.length - 2 - 28 !== payload.length) return reply(400, 'image-size');
+          const existing = await mapped(dir, id);
+          if (existing !== undefined) {
+            if (await desktop.status(existing) !== 'present') return reply(409, 'desktop-not-present');
+            return Response.json({ filename: existing }, { headers: responseHeaders });
+          }
+          try {
+            const filename = await desktop.write({ id, name, mediaType, bytes: payload, signal: request.signal });
+            await writeFile(mapPath(dir, id), filename, { flag: 'wx', mode: 0o600 });
+            return Response.json({ filename }, { status: 201, headers: responseHeaders });
+          } catch {
+            return reply(503, 'desktop-unavailable');
+          }
         }
         if (op === 'read') return new Response(await fileInfo(record, true), {
           headers: { ...responseHeaders, 'content-type': 'application/octet-stream' },
@@ -184,7 +273,7 @@ export function createHandler(root) {
       });
     } catch (error) {
       if (error instanceof Rejected) return reply(error.status, error.message);
-      if (error?.code === 'ENOENT' && op === 'read') return reply(404, 'missing');
+      if (error?.code === 'ENOENT' && (op === 'read' || op === 'export')) return reply(404, 'missing');
       if (request.signal.aborted) return reply(408, 'interrupted');
       return reply(500, 'storage-error');
     } finally {
@@ -193,9 +282,10 @@ export function createHandler(root) {
   };
 }
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  const desktop = config.desktop ? createDesktopSink(config.desktop) : undefined;
   ctx.connection.fetch.register({
     path: routePath, methods: ['POST'], requestBody: 'streaming',
-    fetch: createHandler(join(ctx.profileContext.dir, 'private-image-transfer-v1')),
+    fetch: createHandler(join(ctx.profileContext.dir, 'private-image-transfer-v1'), { desktop }),
   });
 }

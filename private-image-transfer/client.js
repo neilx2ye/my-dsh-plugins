@@ -3,152 +3,6 @@ window.__ModuleLoader__.load({
   id: '@local/private-image-transfer',
   factory(require) {
     const React = require('react');
-    // Browser-only sync. The caller serializes a sweep with other tabs and supplies
-    // only records from its own private transfer conversation.
-    function createFolderSync() {
-      const suffixByType = new Map([
-        ['image/jpeg', '.jpg'], ['image/png', '.png'], ['image/gif', '.gif'],
-        ['image/webp', '.webp'], ['image/avif', '.avif'],
-      ]);
-      const settleMs = 4000;
-      const imageId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
-      const folderMarker = id => `.dsh-transfer-${id}`;
-
-      function safeFilename(record, nonce) {
-        const { id, mediaType } = record;
-        const suffix = suffixByType.get(mediaType);
-        if (!imageId.test(id) || !imageId.test(nonce) || suffix === undefined) throw new Error('invalid-record');
-        const stem = (typeof record.name === 'string' ? record.name : '').split(/[\\/]/u).pop()
-          .replace(/\.(?:png|jpe?g|webp|gif|avif)$/iu, '')
-          .replace(/[<>:"|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, '_')
-          .replace(/^[.\s]+|[.\s]+$/gu, '');
-        return `DSH-${[...stem].slice(0, 30).join('') || 'image'}-${nonce}${suffix}`;
-      }
-
-      async function write(handle, data, signal) {
-        signal.throwIfAborted();
-        const sink = await handle.createWritable();
-        try {
-          signal.throwIfAborted();
-          await sink.write(data);
-          signal.throwIfAborted();
-          await sink.close();
-        } catch (error) {
-          await sink.abort().catch(() => {});
-          throw error;
-        }
-      }
-
-      async function fileStatus(handle, name) {
-        try {
-          await handle.getFileHandle(name);
-          return 'file';
-        } catch (error) {
-          if (error?.name === 'NotFoundError') return 'missing';
-          if (error?.name === 'TypeMismatchError') return 'not-a-file';
-          throw error;
-        }
-      }
-
-      async function prepareFolder(handle, id, signal) {
-        if (!imageId.test(id)) throw new Error('invalid-folder');
-        const name = folderMarker(id);
-        if (await fileStatus(handle, name) !== 'missing') throw new Error('marker-exists');
-        await write(await handle.getFileHandle(name, { create: true }), id, signal);
-        return { id, handle };
-      }
-
-      async function ensureFolder(binding, signal) {
-        signal.throwIfAborted();
-        if (await binding.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('permission');
-        if (!imageId.test(binding.id)) throw new Error('folder-changed');
-        try {
-          const file = await (await binding.handle.getFileHandle(folderMarker(binding.id))).getFile();
-          if (file.size !== binding.id.length || await file.text() !== binding.id) throw new Error('folder-changed');
-        } catch (error) {
-          if (error?.name === 'NotFoundError' || error?.name === 'TypeMismatchError') throw new Error('folder-changed');
-          throw error;
-        }
-        signal.throwIfAborted();
-      }
-
-      function validMapping(record) {
-        return typeof record?.filename === 'string' && /^DSH-[^/\\]{1,175}\.(?:png|jpg|webp|gif|avif)$/u.test(record.filename)
-          && ['reserved', 'saved'].includes(record.status);
-      }
-
-      // Read only tracked files and never delete anything from the local folder.
-      // Two successful observations, separated in time, reduce false deletion after
-      // a transient filesystem change. An inaccessible directory clears evidence.
-      async function reconcile({ binding, records, tracked, missing, backend, saveMapping, randomId, signal, now }) {
-        const result = { removed: [], saved: [] };
-        try {
-          await ensureFolder(binding, signal);
-          const recordsById = new Map(records.map(record => [record.id, record]));
-          const staged = new Map();
-          for (const id of missing.keys()) if (!recordsById.has(id)) missing.delete(id);
-          const readyToRemove = [];
-          for (const [id, entry] of tracked) {
-            if (!recordsById.has(id) || !validMapping(entry) || entry.status !== 'saved') continue;
-            signal.throwIfAborted();
-            const entryStatus = await fileStatus(binding.handle, entry.filename);
-            if (entryStatus !== 'missing') {
-              missing.delete(id);
-              continue;
-            }
-            const observed = missing.get(id);
-            if (observed !== undefined && observed.filename === entry.filename && now - observed.since >= settleMs) {
-              readyToRemove.push([id, entry]);
-            } else {
-              staged.set(id, observed?.filename === entry.filename ? observed : { since: now, filename: entry.filename });
-            }
-          }
-          if (readyToRemove.length > 0) {
-            await ensureFolder(binding, signal);
-            for (const [id, entry] of readyToRemove) {
-              if (await fileStatus(binding.handle, entry.filename) !== 'missing') {
-                missing.delete(id);
-                continue;
-              }
-              await ensureFolder(binding, signal);
-              await backend.remove(id, signal);
-              missing.delete(id);
-              result.removed.push(id);
-            }
-          }
-          for (const [id, value] of staged) missing.set(id, value);
-
-          // Limit each sweep to a small batch. Reserve names before the write and
-          // mark as saved only after close(), so interrupted writes cannot cause deletion.
-          for (const record of records) {
-            if (result.saved.length >= 4) break;
-            const entry = tracked.get(record.id);
-            if (entry?.status === 'saved' || result.removed.includes(record.id)) continue;
-            signal.throwIfAborted();
-            let filename = validMapping(entry) ? entry.filename : undefined;
-            // An interrupted write may have left a file. Never overwrite it.
-            if (!filename || await fileStatus(binding.handle, filename) !== 'missing') {
-              filename = safeFilename(record, randomId());
-            }
-            const image = await backend.read(record.id, signal);
-            if (!image || image.type !== record.mediaType || image.size !== record.bytes) throw new Error('image-changed');
-            await ensureFolder(binding, signal);
-            if (await fileStatus(binding.handle, filename) !== 'missing') throw new Error('filename-taken');
-            await saveMapping(record.id, { filename, status: 'reserved' });
-            await write(await binding.handle.getFileHandle(filename, { create: true }), image, signal);
-            await saveMapping(record.id, { filename, status: 'saved' });
-            result.saved.push(record.id);
-          }
-          return result;
-        } catch (error) {
-          missing.clear();
-          throw error;
-        }
-      }
-
-      return { suffixByType, safeFilename, prepareFolder, ensureFolder, reconcile };
-    }
-
     // Keys live in IndexedDB; only a derived capability and encrypted records go to the Host.
     function createVaultCrypto() {
       const encoder = new TextEncoder();
@@ -207,8 +61,10 @@ window.__ModuleLoader__.load({
         if (!metadata || typeof metadata.name !== 'string' || !metadata.name || metadata.name.length > 240
           || !allowed.includes(metadata.mediaType) || !Number.isSafeInteger(metadata.bytes)
           || metadata.bytes <= 0 || metadata.bytes > maxBytes || !Number.isSafeInteger(metadata.time)
-          || metadata.time < 0 || metadata.time > 8.64e15) throw new Error('invalid-record');
-        return { name: metadata.name, mediaType: metadata.mediaType, bytes: metadata.bytes, time: metadata.time };
+          || metadata.time < 0 || metadata.time > 8.64e15
+          || (metadata.caption !== undefined && (typeof metadata.caption !== 'string' || metadata.caption.length > 180))) throw new Error('invalid-record');
+        return { name: metadata.name, mediaType: metadata.mediaType, bytes: metadata.bytes, time: metadata.time,
+          ...(metadata.caption && { caption: metadata.caption }) };
       }
 
       async function encrypt(vault, id, fields, data) {
@@ -251,17 +107,54 @@ window.__ModuleLoader__.load({
       return { newCode, openCode, encrypt, decryptMetadata, decryptImage, matchesImage, allowed, maxBytes };
     }
 
-    // Persistent client state only: vault pairing code, folder handles and mappings.
-    function createTransferController({ folderSync, vaultCrypto }) {
-      const { newCode, openCode, encrypt, decryptMetadata, decryptImage, matchesImage, allowed, maxBytes } = vaultCrypto;
-      const supported = window.isSecureContext && typeof window.showDirectoryPicker === 'function'
-        && typeof navigator.locks?.request === 'function';
+    function createImageComposer({ allowed, matchesImage, maxBytes, id = () => crypto.randomUUID() }) {
+      const limit = 8;
+      async function stage(current, files) {
+        const added = [];
+        let issue;
+        for (const file of files) {
+          if (current.length + added.length === limit) { issue ??= 'too-many'; break; }
+          try {
+            if (file.size <= 0 || file.size > maxBytes) { issue ??= 'image-size'; continue; }
+            const header = new Uint8Array(await file.slice(0, 96).arrayBuffer());
+            const mediaType = allowed.find(type => matchesImage(header, type));
+            if (!mediaType) { issue ??= 'image-type'; continue; }
+            const name = [...((file.name || '').split(/[\\/]/u).pop() || 'image')].slice(0, 100).join('');
+            added.push({ id: id(), blob: file.slice(0, file.size, mediaType), name, mediaType });
+          } catch { issue ??= 'image-type'; }
+        }
+        return { items: [...current, ...added], issue };
+      }
+
+      async function deliver(items, send) {
+        const sent = new Set();
+        let issue;
+        for (const item of items) {
+          try {
+            await send(item);
+            sent.add(item.id);
+          } catch (error) { issue ??= error.message || 'network'; }
+        }
+        return { remaining: items.filter(item => !sent.has(item.id)), count: sent.size, issue };
+      }
+
+      function enterToSend(event) {
+        return event.key === 'Enter' && !event.defaultPrevented && !event.repeat && !event.isComposing
+          && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.keyCode !== 229;
+      }
+
+      const isNew = text => typeof text === 'string' && text.trim().toLowerCase() === '/new';
+      const startsNew = text => typeof text === 'string' && /^\/new(?:\s|$)/iu.test(text.trimStart());
+      return { stage, deliver, enterToSend, isNew, startsNew };
+    }
+
+    // Pairing persists across reloads; draft blobs stay only in this page's memory.
+    function createTransferController({ vaultCrypto, composer }) {
+      const { newCode, openCode, encrypt, decryptMetadata, decryptImage } = vaultCrypto;
       const life = new AbortController();
-      const missing = new Map();
       const listeners = new Set();
-      let snapshot = { ready: false, records: [], status: 'idle', supported, busy: false };
-      let vault, dbPromise, folder, refreshing, folderTask, folderSweep;
-      let generation = 0;
+      let snapshot = { ready: false, records: [], drafts: [], busy: false, revision: 0 };
+      let vault, dbPromise, refreshing, listRequest;
 
       function set(values) {
         if (life.signal.aborted) return;
@@ -271,7 +164,10 @@ window.__ModuleLoader__.load({
 
       function openDb() {
         return dbPromise ??= new Promise((resolve, reject) => {
-          const request = indexedDB.open('dsh-private-image-transfer-v1', 1);
+          // Same database and active-code key as the browser-folder version.
+          const mount = new URL(document.baseURI).pathname;
+          const database = mount === '/' ? 'dsh-private-image-transfer-v1' : `dsh-private-image-transfer-v1:${mount}`;
+          const request = indexedDB.open(database, 1);
           request.onupgradeneeded = () => request.result.createObjectStore('state');
           request.onsuccess = () => {
             if (life.signal.aborted) request.result.close();
@@ -294,8 +190,7 @@ window.__ModuleLoader__.load({
         });
       }
 
-      async function api(value, op, { id, meta, payload, signal = life.signal } = {}) {
-        signal.throwIfAborted();
+      async function api(value, op, { id, meta, payload, name, type, signal = life.signal } = {}) {
         const url = new URL('api/local-private-image-transfer.v1', document.baseURI);
         if (url.origin !== window.location.origin) throw new Error('network');
         url.searchParams.set('op', op);
@@ -305,8 +200,15 @@ window.__ModuleLoader__.load({
           headers['x-dsh-transfer-meta'] = meta;
           headers['content-type'] = 'application/octet-stream';
         }
+        if (name !== undefined) {
+          headers['x-dsh-transfer-name'] = btoa(String.fromCharCode(...new TextEncoder().encode(name)))
+            .replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
+          headers['content-type'] = type;
+        }
+        const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+        requestSignal.throwIfAborted();
         const response = await fetch(url, { method: 'POST', headers, body: payload, credentials: 'same-origin',
-          cache: 'no-store', redirect: 'error', signal });
+          cache: 'no-store', redirect: 'error', signal: requestSignal });
         if (!response.ok) throw new Error(response.headers.get('x-dsh-transfer-error') || 'network');
         return response;
       }
@@ -315,8 +217,11 @@ window.__ModuleLoader__.load({
         const response = await api(value, 'list', { signal });
         const encrypted = await response.json();
         if (!Array.isArray(encrypted) || encrypted.length > 100) throw new Error('invalid-record');
-        const decoded = await Promise.all(encrypted.map(({ id, meta }) => decryptMetadata(value, id, meta)));
-        return decoded.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+        const decoded = await Promise.all(encrypted.map(async ({ id, meta, desktop }) => ({
+          ...await decryptMetadata(value, id, meta), desktop,
+        })));
+        return { records: decoded.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id)),
+          desktopEnabled: response.headers.get('x-dsh-transfer-desktop') === 'enabled' };
       }
 
       async function read(value, record, signal) {
@@ -325,174 +230,129 @@ window.__ModuleLoader__.load({
         return decryptImage(value, record, new Uint8Array(data));
       }
 
-      const folderKey = value => `folder:${value.token}`;
-      const lockKey = value => `dsh-private-image-transfer:${value.token}`;
-
-      function visible() { return document.visibilityState === 'visible'; }
-
-      async function tick() {
-        if (!vault || !visible() || refreshing || folderTask || snapshot.busy || life.signal.aborted) return;
-        const value = vault;
-        const version = generation;
-        const signal = life.signal;
-        const valid = () => version === generation && !signal.aborted;
-        const operation = async () => {
-          let records;
-          try { records = await list(value, signal); }
-          catch { missing.clear(); if (valid()) set({ netIssue: 'network' }); return; }
-          if (!valid()) return;
-          set({ records, netIssue: undefined });
-          if (!supported || !visible()) return;
-          const sweep = new AbortController();
-          folderSweep = sweep;
-          const syncSignal = AbortSignal.any([signal, sweep.signal]);
-          try {
-            await navigator.locks.request(lockKey(value), { ifAvailable: true }, async lock => {
-              if (!lock || !valid()) return;
-              const state = await db(folderKey(value));
-              if (!valid()) return;
-              if (folder?.id !== state?.id || folder?.enabled !== state?.enabled) missing.clear();
-              folder = state;
-              if (!folder?.enabled) {
-                set({ folderName: undefined, mapping: undefined, status: 'idle' });
-                return;
-              }
-              const active = folder;
-              const tracked = new Map(active.tracked ?? []);
-              set({ folderName: active.handle.name, mapping: tracked, status: 'checking' });
-              const byId = new Map(records.map(record => [record.id, record]));
-              const saveMapping = async (id, entry) => {
-                tracked.set(id, entry);
-                await db(folderKey(value), { ...active, tracked: [...tracked] });
-              };
-              const result = await folderSync.reconcile({ binding: active, records, tracked, missing, now: Date.now(),
-                saveMapping, randomId: () => crypto.randomUUID(), signal: syncSignal,
-                backend: { read: id => read(value, byId.get(id), syncSignal), remove: id => {
-                  if (!visible()) throw new DOMException('Page hidden', 'AbortError');
-                  return api(value, 'remove', { id, signal: syncSignal });
-                } },
-              });
-              const removed = new Set(result.removed);
-              const remaining = records.filter(record => !removed.has(record.id));
-              if (pruneMapping(tracked, remaining)) await db(folderKey(value), { ...active, tracked: [...tracked] });
-              if (valid()) set({ records: remaining, mapping: new Map(tracked), status: 'active',
-                ...(removed.size ? { notice: { type: 'removed', count: removed.size } } : {}) });
-            });
-          } catch (error) {
-            if (valid()) {
-              missing.clear();
-              if (!syncSignal.aborted) set({ status: error.message === 'permission' || error.name === 'NotAllowedError' ? 'permission'
-                : error.message === 'folder-changed' ? 'folder-changed' : 'sync-error' });
-            }
-          } finally { folderSweep = undefined; }
-        };
-        refreshing = operation();
-        try { await refreshing; } finally { refreshing = undefined; }
+      async function exportImage(value, record, bytes) {
+        const response = await api(value, 'export', { id: record.id, name: record.name, type: record.mediaType, payload: bytes });
+        const { filename } = await response.json();
+        if (typeof filename !== 'string' || !filename || /[\\/]/u.test(filename)) throw new Error('desktop-unavailable');
+        return { state: 'saved', filename };
       }
 
-      function pruneMapping(tracked, remaining) {
-        const before = tracked.size;
-        const keys = new Set(remaining.map(record => record.id));
-        for (const key of tracked.keys()) if (!keys.has(key)) tracked.delete(key);
-        return before !== tracked.size;
+      async function tick() {
+        if (!vault || document.visibilityState !== 'visible' || refreshing || snapshot.busy || life.signal.aborted) return;
+        const value = vault;
+        const controller = new AbortController();
+        listRequest = controller;
+        refreshing = (async () => {
+          try {
+            const data = await list(value, AbortSignal.any([life.signal, controller.signal]));
+            if (vault === value && !controller.signal.aborted) set({ ...data, recordsLoaded: true, netIssue: undefined });
+          } catch {
+            if (vault === value && !controller.signal.aborted) set({ netIssue: 'network' });
+          }
+        })();
+        try { await refreshing; } finally { refreshing = undefined; listRequest = undefined; }
       }
 
       async function activate(value) {
         if (refreshing) await refreshing;
-        if (folderTask) await folderTask;
         life.signal.throwIfAborted();
         await db('active-code', value.code);
-        generation++;
         vault = value;
-        folder = undefined;
-        missing.clear();
-        set({ records: [], hasVault: true, mapping: undefined, status: 'idle', folderName: undefined,
-          notice: undefined, issue: undefined });
+        set({ records: [], recordsLoaded: false, drafts: [], hasVault: true, revision: snapshot.revision + 1,
+          notice: undefined, issue: undefined, netIssue: undefined });
       }
 
       async function busy(method) {
         if (snapshot.busy || life.signal.aborted) return;
         set({ busy: true, issue: undefined, notice: undefined });
-        try { await method(); } catch (error) { set({ issue: error.message || 'network' }); }
-        finally { set({ busy: false }); void tick(); }
+        try { return await method(); } catch (error) { set({ issue: error.message || 'network' }); }
+        finally {
+          set({ busy: false });
+          if (refreshing) void refreshing.then(() => tick());
+          else void tick();
+        }
       }
 
-      function folderChange(run) {
-        if (!vault || !supported || snapshot.busy || folderTask || life.signal.aborted) return;
-        const value = vault;
-        folderTask = (async () => {
-          set({ notice: undefined, issue: undefined, folderBusy: true });
-          try { await run(value); }
-          catch (error) {
-            if (error.name !== 'AbortError') set({ issue: error.name === 'NotAllowedError' ? 'permission' : error.message });
-          } finally { set({ folderBusy: false }); }
-        })();
-        void folderTask.finally(() => { folderTask = undefined; void tick(); });
-      }
-
-      function connectFolder() {
-        folderChange(async value => {
-          // Called within the user gesture; no await before opening the picker.
-          const handle = await window.showDirectoryPicker({ id: 'dsh-image-transfer', startIn: 'desktop', mode: 'readwrite' });
-          await navigator.locks.request(lockKey(value), {}, async () => {
-            life.signal.throwIfAborted();
-            const previous = await db(folderKey(value));
-            let binding;
-            if (previous && await previous.handle.isSameEntry(handle)) {
-              await folderSync.ensureFolder(previous, life.signal);
-              binding = { ...previous, enabled: true };
-            } else {
-              binding = { ...await folderSync.prepareFolder(handle, crypto.randomUUID(), life.signal), enabled: true, tracked: [] };
-            }
-            await db(folderKey(value), binding);
-            folder = binding;
-            missing.clear();
-            set({ folderName: binding.handle.name, status: 'checking' });
-          });
-        });
-      }
-
-      function resumeFolder() {
-        const binding = folder;
-        if (!binding) return;
-        folderChange(async () => {
-          if (await binding.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') set({ status: 'permission' });
-        });
-      }
-
-      function disconnect() {
-        folderSweep?.abort();
-        missing.clear();
-        folderChange(value => navigator.locks.request(lockKey(value), {}, async () => {
-          const binding = await db(folderKey(value));
-          if (binding) await db(folderKey(value), { ...binding, enabled: false });
-          folder = undefined;
-          missing.clear();
-          set({ folderName: undefined, mapping: undefined, status: 'idle' });
-        }));
-      }
-
-      async function send(files) {
+      async function stage(files) {
         if (!vault || !files.length) return;
         return busy(async () => {
+          const { items, issue } = await composer.stage(snapshot.drafts, files);
+          set({ drafts: items, issue });
+        });
+      }
+
+      function removeDraft(id) {
+        if (snapshot.busy) return;
+        set({ drafts: snapshot.drafts.filter(item => item.id !== id), issue: undefined });
+      }
+
+      async function sendDrafts(typedCaption) {
+        if (!vault || !snapshot.drafts.length) return;
+        return busy(async () => {
+          if (refreshing) await refreshing;
           const value = vault;
-          let count = 0, firstError = files.length > 8 ? 'too-many' : undefined;
-          for (const file of files.slice(0, 8)) {
-            try {
+          const caption = typeof typedCaption === 'string' ? typedCaption.trim().slice(0, 180) : '';
+          const created = new Map();
+          const desktopEnabled = snapshot.desktopEnabled === true;
+          let saved = 0;
+          set({ sending: true });
+          try {
+            const { remaining, count, issue } = await composer.deliver(snapshot.drafts, async ({ blob, id, name, mediaType }) => {
               life.signal.throwIfAborted();
-              if (file.size > maxBytes || file.size === 0) throw new Error('image-size');
-              const data = new Uint8Array(await file.arrayBuffer());
-              const mediaType = allowed.find(type => matchesImage(data, type));
-              if (!mediaType) throw new Error('image-type');
-              const id = crypto.randomUUID();
-              const name = [...(file.name || 'image').split(/[\\/]/u).pop()].slice(0, 100).join('');
-              const encrypted = await encrypt(value, id, { name, mediaType, bytes: file.size, time: Date.now() }, data);
-              await api(value, 'put', { id, ...encrypted });
-              count++;
-            } catch (error) { firstError ??= error.message || 'network'; }
+              const record = { id, name, mediaType, bytes: blob.size, time: Date.now(), caption };
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              const encrypted = await encrypt(value, id, record, bytes);
+              try { await api(value, 'put', { id, ...encrypted }); }
+              catch (error) { if (error.message !== 'already-exists') throw error; }
+              if (desktopEnabled) try { record.desktop = await exportImage(value, record, bytes); saved++; }
+              catch (error) {
+                if (error.message === 'missing') throw new Error('cleared-during-send');
+                record.desktop = { state: 'pending' };
+              }
+              created.set(id, record);
+            });
+            set({ records: [...snapshot.records.filter(record => !created.has(record.id)), ...created.values()],
+              drafts: remaining, issue, notice: count || remaining.length ? { saved, pending: desktopEnabled ? count - saved : 0, sent: desktopEnabled ? 0 : count, unsent: remaining.length } : undefined });
+            return { remaining: remaining.length };
+          } finally { set({ sending: false }); }
+        });
+      }
+
+      async function retryDesktop(id) {
+        if (snapshot.desktopEnabled !== true || !vault || !snapshot.records.some(record => record.id === id)) return false;
+        return busy(async () => {
+          if (refreshing) await refreshing;
+          const record = snapshot.records.find(record => record.id === id);
+          if (!record) return false;
+          const blob = await read(vault, record, life.signal);
+          try {
+            const desktop = await exportImage(vault, record, blob);
+            set({ records: snapshot.records.map(item => item.id === id ? { ...item, desktop } : item) });
+            return true;
+          } catch {
+            set({ issue: 'desktop-unavailable' });
+            return false;
           }
-          if (count) set({ notice: { type: 'sent', count } });
-          if (firstError) throw new Error(firstError);
+        });
+      }
+
+      async function deleteRecord(id) {
+        if (!vault || !snapshot.records.some(record => record.id === id)) return false;
+        return busy(async () => {
+          if (refreshing) await refreshing;
+          await api(vault, 'remove', { id });
+          set({ records: snapshot.records.filter(record => record.id !== id) });
+          return true;
+        });
+      }
+
+      async function clearHistory() {
+        if (!vault) return false;
+        return busy(async () => {
+          if (refreshing) await refreshing;
+          await api(vault, 'clear');
+          set({ records: [], recordsLoaded: true, netIssue: undefined });
+          return true;
         });
       }
 
@@ -515,7 +375,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('focus', wake, { signal: life.signal });
         window.addEventListener('online', wake, { signal: life.signal });
         document.addEventListener('visibilitychange', () => {
-          if (!visible()) { folderSweep?.abort(); missing.clear(); }
+          if (document.visibilityState !== 'visible') listRequest?.abort();
           else wake();
         }, { signal: life.signal });
         return () => {
@@ -540,233 +400,405 @@ window.__ModuleLoader__.load({
         }),
         revealCode: () => vault?.code,
         preview: (record, signal) => read(vault, record, AbortSignal.any([life.signal, signal])),
-        connectFolder, resumeFolder, disconnect, send,
+        stage, removeDraft, sendDrafts, deleteRecord, retryDesktop, clearHistory,
       };
     }
 
-    function createTransferPanel(React, controller, ctx) {
+    function createTransferPanel(React, controller, ctx, composer) {
       const h = React.createElement;
-      const { useState, useRef, useEffect, useSyncExternalStore } = React;
+      const { useEffect, useId, useRef, useState, useSyncExternalStore } = React;
       const ns = 'local-private-image-transfer';
       const messages = {
         zh: {
-          panel: '私人传图', intro: '只给自己传图，不调用 AI，也不加入普通聊天。',
-          setup: '第一次使用？创建私人对话。要在另一台设备访问已有对话，请在这里输入配对码。',
-          create: '创建私人对话', pairHeading: '用配对码打开已有对话', pairCode: '配对码', pair: '打开对话',
-          device: '配对其他设备', pairingWarning: '配对需要登录同一 DSH，并使用它的所有者权限。持码者可以查看和删除此对话的图片。请妥善备份，不要把码发到聊天中。', copy: '复制配对码', copied: '已复制配对码。', copyFailed: '无法复制，可手动选中并复制。', closePair: '隐藏配对码',
-          switchInfo: '打开另一段私人对话不会删除当前对话。返回时需要当前对话的配对码。',
-          connect: '选择桌面文件夹…', resume: '恢复文件夹权限', disconnect: '暂停同步', check: '立即检查',
-          folderHelp: '对话图片会自动保存到选定的专用文件夹。DSH 网页关闭或隐藏时暂停，恢复可见及授权后再检查。',
-          folderRisk: '我同意：任何能修改这个文件夹的人，删除、移出或改名已同步的文件，都会不可撤销地删除私人对话中的对应图片。',
-          unsupported: '此浏览器不能同步桌面文件夹。仍可传图；请在电脑端用支持目录授权的 Chrome 或 Edge 打开同一私人对话。',
-          'status.active': '同步中 · {name}', 'status.checking': '正在检查文件夹 · {name}',
-          'status.permission': '同步已暂停：需要恢复文件夹权限。',
-          'status.folder-changed': '找不到同步标记。没有删除图片，请选择另一个专用文件夹。',
-          'status.sync-error': '同步没有完成。请检查文件夹或稍后重试。',
-          loading: '正在打开私人传图…', empty: '还没有图片。可以选择图片、拖入或粘贴。',
-          send: '选择图片', sending: '正在发送…', sendHelp: '每次最多 8 张，每张最多 8 MB；支持 JPG、PNG、WebP、GIF 和 AVIF。',
-          drops: '拖入图片', saved: '已保存到所选文件夹', pending: '等待保存到所选文件夹',
-          open: '打开原图：{name}', imageFailed: '图片加载失败', retry: '重试',
-          'notice.sent': '已发送 {count} 张图片。', 'notice.removed': '已从私人对话删除 {count} 张本地已移除的图片。',
-          'error.invalid-code': '配对码格式不正确，请从原设备重新复制。', 'error.vault-missing': '这个 DSH 实例没有对应的私人对话，请检查网址和配对码。',
-          'error.image-size': '每张图片不得超过 8 MB，且不能为空。',
-          'error.image-type': '有图片格式不受支持。', 'error.too-many': '每次最多发送前 8 张图片。',
-          'error.folder-changed': '此文件夹的同步标记已丢失。请选择另一个文件夹。',
-          'error.permission': '未授予文件夹权限，未删除图片。',
-          'error.vault-full': '私人对话已满（最多 100 张或约 64 MB）。',
-          'error.vault-limit': '当前 DSH 已达到私人对话数量上限。',
-          'error.generic': '操作未完成，请检查登录、网络或浏览器权限后重试。',
+          panel: '私人传图', intro: '直接传到 配置的桌面的「DSH 共享图片」，不发给 AI。',
+          start: '开始传图', pair: '配对设备', pairTitle: '在另一台设备打开这个对话', enterCode: '输入已有配对码',
+          code: '配对码', open: '打开对话', copy: '复制配对码', copied: '配对码已复制', copyFailed: '请手动复制配对码',
+          pairWarning: '持码且有本 DSH 所有者权限的人可以访问这个对话。不要把配对码发给别人。',
+          switchWarning: '打开另一段私人对话时，当前未发送图片会清空。',
+          loading: '正在打开…', empty: '还没有图片。可以在下面粘贴、拖入或选择图片。',
+          composer: '传图输入框', choose: '添加图片', caption: '粘贴、拖入或选择图片，也可以加一句说明',
+          hint: '回车发送 · Shift+Enter 换行。桌面副本可被这台电脑上有共享权限的人访问。',
+          newHint: '单独输入 /new，按回车后可确认清空。', clear: '清空记录', clearing: '正在清空…',
+          newUsage: '请单独输入 /new；本次没有发送图片。', recordGone: '这张图已不在对话中。',
+          clearTitle: '清空这个私人对话的记录？',
+          clearHelp: '所有配对设备上的这个对话都会清空，且不能撤销。待发送图片、已保存到桌面的文件和其他对话不受影响。',
+          clearFailed: '未能确认清空完成。请关闭此窗口，查看还有哪些记录。', cleared: '私人对话记录已清空，桌面文件未删除。',
+          'error.cleared-during-send': '发送时对话记录发生了变化。未保存的图片仍在输入框，可以重试。',
+          send: '发送到 配置的桌面', sending: '正在传图…', addFirst: '先添加一张图片再发送。',
+          busy: '正在处理上一批图片。', pending: '{count} 张待发送', preview: '预览 {name}',
+          remove: '移除', removeName: '移除待发送图片 {name}', close: '关闭', closePreview: '收起预览',
+          imageFailed: '图片无法预览', retry: '重试',
+          saved: '已存到 配置的桌面', unsaved: '已在对话中 · 未存到桌面',
+          missingFile: '桌面文件不在原位置，正在复查', unverified: '暂时无法检查桌面文件',
+          desktopFile: '桌面文件名：{filename}', save: '存到 配置的桌面', download: '下载原图',
+          delete: '删除对话图片', confirmDelete: '确认删除这张图片？', cancel: '取消',
+          deleteHelp: '只删除私人对话中的图片，不删除已存到 配置的桌面的副本。此操作不可撤销。', deleteFailed: '未能删除，请重试。',
+          'notice.saved': '{count} 张已存到 配置的桌面。', 'notice.pending': '{count} 张已进入对话，但未存到桌面；可点图片重试。',
+          'notice.unsent': '{count} 张未发送，已留在输入框中。',
+          'error.invalid-code': '配对码格式不正确。', 'error.vault-missing': '这个 DSH 实例没有对应的私人对话。',
+          'error.image-size': '每张图片需大于 0 且不超过 8 MB。', 'error.image-type': '支持 JPG、PNG、WebP、GIF 和 AVIF 图片。',
+          'error.too-many': '输入框最多容纳 8 张图片。', 'error.vault-full': '这个私人对话的图片已经存满。',
+          'error.desktop-unavailable': '没有存到 配置的桌面。图片仍在私人对话中，可以重试。',
+          'error.generic': '操作未完成，请检查 DSH 连接后重试。',
         },
         en: {
-          panel: 'Private image transfer', intro: 'Send images to yourself without AI or ordinary chat history.',
-          setup: 'Create a private conversation, or enter a pairing code to open one from another device.',
-          create: 'Create private conversation', pairHeading: 'Open a conversation with a pairing code', pairCode: 'Pairing code', pair: 'Open conversation',
-          device: 'Pair another device', pairingWarning: 'Pairing requires owner access to this DSH instance. Anyone with that access and your code can see and remove its images. Keep a backup and do not send the code in chat.', copy: 'Copy pairing code', copied: 'Pairing code copied.', copyFailed: 'Could not copy. Select and copy the code manually.', closePair: 'Hide pairing code',
-          switchInfo: 'Opening another conversation does not delete this one. You will need its pairing code to reopen it.',
-          connect: 'Choose desktop folder…', resume: 'Restore folder permission', disconnect: 'Pause sync', check: 'Check now',
-          folderHelp: 'Images save to the dedicated folder you choose. Sync pauses while the DSH page is closed or hidden, and resumes once the page is visible and permissions are restored.',
-          folderRisk: 'I understand: anyone who can modify this folder can permanently remove the matching image from this conversation by deleting, moving, or renaming the synced file.',
-          unsupported: 'This browser cannot sync a desktop folder. You can still send images. Open this conversation in desktop Chrome or Edge with folder access to sync it.',
-          'status.active': 'Sync on · {name}', 'status.checking': 'Checking folder · {name}',
-          'status.permission': 'Sync paused: restore folder permission.',
-          'status.folder-changed': 'The sync marker is missing. No images were deleted. Choose another dedicated folder.',
-          'status.sync-error': 'Could not finish syncing. Check the folder or try again shortly.',
-          loading: 'Opening private image transfer…', empty: 'No images yet. Choose, drop, or paste images.',
-          send: 'Choose images', sending: 'Sending…', sendHelp: 'Up to 8 images at once and 8 MB each. Supports JPG, PNG, WebP, GIF, and AVIF.',
-          drops: 'Drop images', saved: 'Saved in the selected folder', pending: 'Waiting to save in the selected folder',
-          open: 'Open original: {name}', imageFailed: 'Could not load image', retry: 'Retry',
-          'notice.sent': '{count} image(s) sent.', 'notice.removed': '{count} locally removed image(s) deleted from this conversation.',
-          'error.invalid-code': 'Invalid pairing code. Copy it again from the original device.', 'error.vault-missing': 'Conversation not found. Check the DSH address and pairing code.',
-          'error.image-size': 'Images must not be empty or larger than 8 MB.',
-          'error.image-type': 'One or more image formats are unsupported.', 'error.too-many': 'Only the first 8 images can be sent at once.',
-          'error.folder-changed': 'The folder’s sync marker is missing. Choose another folder.',
-          'error.permission': 'Folder permission was not granted. No images were deleted.',
-          'error.vault-full': 'This conversation is full (100 images or about 64 MB).',
-          'error.vault-limit': 'This DSH instance has reached its private conversation limit.',
-          'error.generic': 'Could not complete the operation. Check your sign-in, connection, and browser permissions, then retry.',
+          panel: 'Private image transfer', intro: 'Send images to the encrypted private conversation without AI.',
+          start: 'Start sending images', pair: 'Pair devices', pairTitle: 'Open this conversation on another device', enterCode: 'Enter an existing pairing code',
+          code: 'Pairing code', open: 'Open conversation', copy: 'Copy pairing code', copied: 'Pairing code copied', copyFailed: 'Copy the pairing code manually',
+          pairWarning: 'Anyone with this code and owner access to this DSH can access the conversation. Keep the code private.',
+          switchWarning: 'Opening another conversation clears your unsent images.',
+          loading: 'Opening…', empty: 'No images yet. Paste, drop, or choose an image below.',
+          composer: 'Image composer', choose: 'Add images', caption: 'Paste, drop, or choose images. Add a caption if you like.',
+          hint: 'Enter to send · Shift+Enter for a new line. The desktop copy is visible to people with access to the shared folder.',
+          newHint: 'Enter /new on its own and confirm to clear history.', clear: 'Clear history', clearing: 'Clearing…',
+          newUsage: 'Enter /new on its own. No images were sent.', recordGone: 'This image is no longer in the conversation.',
+          clearTitle: 'Clear this private conversation’s history?',
+          clearHelp: 'This clears this conversation on all paired devices and cannot be undone. Drafts, saved desktop files, and other conversations are not affected.',
+          clearFailed: 'Could not confirm that history was cleared. Close this dialog to check which images remain.', cleared: 'Private conversation history cleared. Desktop files were not deleted.',
+          'error.cleared-during-send': 'History changed while sending. Images that did not make it are still in the composer and can be retried.',
+          send: 'Send images', sendDesktop: 'Send and save to the configured desktop', 'notice.sent': '{count} image(s) sent.', sending: 'Sending images…', addFirst: 'Add an image to send first.',
+          busy: 'The previous batch is still being processed.', pending: '{count} image(s) ready', preview: 'Preview {name}',
+          remove: 'Remove', removeName: 'Remove draft image {name}', close: 'Close', closePreview: 'Collapse preview',
+          imageFailed: 'Could not preview image', retry: 'Retry',
+          saved: 'Saved to the configured desktop', unsaved: 'In the conversation only · Not on the desktop',
+          missingFile: 'The desktop file is missing; checking again', unverified: 'Could not verify the desktop file',
+          desktopFile: 'Desktop filename: {filename}', save: 'Save to the configured desktop', download: 'Download original',
+          delete: 'Delete conversation image', confirmDelete: 'Delete this image?', cancel: 'Cancel',
+          deleteHelp: 'This removes the image permanently from the private conversation, not from the configured desktop.', deleteFailed: 'Could not delete the image. Try again.',
+          'notice.saved': '{count} image(s) saved to the configured desktop.', 'notice.pending': '{count} image(s) are in the conversation but not on the desktop. Open an image to retry.',
+          'notice.unsent': '{count} image(s) were not sent and remain in the composer.',
+          'error.invalid-code': 'The pairing code is invalid.', 'error.vault-missing': 'This conversation was not found on this DSH instance.',
+          'error.image-size': 'Each image must be nonempty and at most 8 MB.', 'error.image-type': 'Supported formats: JPG, PNG, WebP, GIF, and AVIF.',
+          'error.too-many': 'The composer can hold up to eight images.', 'error.vault-full': 'This private conversation is full.',
+          'error.desktop-unavailable': 'Could not save to the configured desktop. The conversation image is intact; you can retry.',
+          'error.generic': 'Could not finish the operation. Check your connection and retry.',
         },
       };
-
       const css = `
-        .lpit {height:100%; min-height:0; overflow:auto; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-base); padding:calc(24px + var(--dsh-frame-top-clearance, 0px)) clamp(16px, 4vw, 40px) 28px; box-sizing:border-box;}
-        .lpit-inner {max-width:760px; margin:auto; display:flex; flex-direction:column; gap:20px;}
-        .lpit-hdr {display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:12px;}
-        .lpit h1 {font-size:clamp(21px, 2.8vw, 27px); line-height:1.25; margin:0 0 6px;}
-        .lpit p {margin:0; line-height:1.55;}
-        .lpit-muted {font-size:13px; color:var(--dsw-alias-label-secondary);}
-        .lpit-btn {border:1px solid var(--dsw-alias-border-l3); border-radius:8px; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); cursor:pointer; padding:8px 12px; font:inherit; font-size:13px;}
-        .lpit-btn:hover:not(:disabled) {background:var(--dsw-alias-interactive-bg-hover);}
-        .lpit-btn:disabled {opacity:.6; cursor:default;}
-        .lpit-btn:focus-visible,.lpit summary:focus-visible,.lpit input:focus-visible,.lpit a:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;}
-        .lpit-btn-primary {background:var(--dsw-alias-button-primary-fill); color:var(--dsw-alias-label-primary-foreground); border-color:transparent;}
-        .lpit-btn-primary:hover:not(:disabled) {background:var(--dsw-alias-button-primary-hover);}
+        .lpit {box-sizing:border-box; height:100%; min-height:0; display:flex; flex-direction:column; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); padding-top:var(--dsh-frame-top-clearance, 0px);}
+        .lpit-wrap {width:min(100%, 800px); box-sizing:border-box; padding-inline:clamp(12px,4vw,24px); margin-inline:auto;}
+        .lpit-header {display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding-block:14px 10px;}
+        .lpit h1 {font-size:21px; line-height:1.35; margin:0 0 3px;}
+        .lpit p {margin:0; line-height:1.5;}
+        .lpit-muted,.lpit-problem {font-size:13px; color:var(--dsw-alias-label-secondary);}
+        .lpit-problem {color:var(--dsw-alias-state-error-primary);}
+        .lpit-scroll {flex:1; min-height:0; overflow:auto; padding-block:12px;}
+        .lpit-list {display:flex; flex-direction:column; align-items:flex-end; gap:14px; list-style:none; padding-block:0;}
+        .lpit-card {box-sizing:border-box; width:min(310px, 100%); border:1px solid var(--dsw-alias-border-l3); border-radius:14px; padding:8px 10px; background:var(--dsw-alias-bg-layer-1);}
+        .lpit-thumb {width:100%; height:124px; border:0; padding:0; border-radius:9px; overflow:hidden; background:var(--dsw-alias-bg-layer-2); color:inherit; display:grid; place-items:center;}
+        button.lpit-thumb {cursor:zoom-in;}
+        .lpit-thumb img,.lpit-inline-preview img {width:100%; height:100%; object-fit:contain;}
+        .lpit-name,.lpit-caption {margin-top:5px!important; overflow-wrap:anywhere; white-space:pre-wrap; font-size:14px;}
+        .lpit-filename {white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+        .lpit-composer {padding-block:8px max(12px, env(safe-area-inset-bottom));}
+        .lpit-box {border:1px solid var(--dsw-alias-border-l3); border-radius:18px; padding:10px 12px; background:var(--dsw-alias-bg-layer-1); display:flex; flex-direction:column; gap:6px;}
+        .lpit-box:focus-within,.lpit-box.lpit-drag {border-color:var(--dsw-alias-state-business-primary);}
+        .lpit textarea {resize:none; width:100%; box-sizing:border-box; background:transparent; color:inherit; border:0; padding:5px 2px; font:inherit; min-height:46px;}
         .lpit-tools {display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
-        .lpit-block {display:flex; flex-direction:column; gap:10px; padding:14px 0; border-top:1px solid var(--dsw-alias-border-l3);}
-        .lpit-state {font-size:14px; font-weight:600; overflow-wrap:anywhere;}
-        .lpit-consent {display:flex; align-items:flex-start; gap:8px; cursor:pointer; line-height:1.55;}
-        .lpit-consent input {margin-top:4px;}
-        .lpit input[type=text] {width:100%; min-width:0; box-sizing:border-box; font:inherit; font-size:13px; border:1px solid var(--dsw-alias-border-l3); border-radius:8px; background:var(--dsw-alias-bg-layer-1); color:inherit; padding:8px 10px;}
-        .lpit summary {cursor:pointer; font-size:13px; margin:4px 0;}
-        .lpit-error {color:var(--dsw-alias-state-error-primary); font-size:13px;}
-        .lpit-list {display:flex; flex-direction:column; align-items:flex-end; gap:14px; list-style:none; padding:0; margin:0;}
-        .lpit-item {width:min(100%, 230px); box-sizing:border-box; border:1px solid var(--dsw-alias-border-l3); border-radius:12px; padding:8px 10px; background:var(--dsw-alias-bg-layer-1);}
-        .lpit-item p {overflow-wrap:anywhere;}
-        .lpit-thumb {height:110px; width:100%; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; text-decoration:none; color:inherit; margin-bottom:6px; background:var(--dsw-alias-bg-layer-2);}
-        .lpit-thumb img {height:100%; width:100%; object-fit:contain;}
-        .lpit-input {display:none;}
+        .lpit-composer-tools {justify-content:space-between;}
+        .lpit-btn {background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); border:1px solid var(--dsw-alias-border-l3); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px; cursor:pointer; text-decoration:none;}
+        .lpit-btn:hover:not(:disabled) {background:var(--dsw-alias-interactive-bg-hover);}
+        .lpit-btn:disabled {opacity:.55; cursor:default;}
+        .lpit-primary {background:var(--dsw-alias-button-primary-fill); border-color:transparent; color:var(--dsw-alias-label-primary-foreground);}
+        .lpit-primary:hover:not(:disabled) {background:var(--dsw-alias-button-primary-hover);}
+        .lpit-text {background:transparent; border:0; color:var(--dsw-alias-label-secondary); cursor:pointer; font:inherit; font-size:13px; padding:3px;}
+        .lpit-text:hover {text-decoration:underline; color:var(--dsw-alias-label-primary);}
+        .lpit :focus-visible {outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;}
+        .lpit-rail {display:flex; align-items:flex-start; gap:8px; list-style:none; padding:3px; margin:0; overflow:auto;}
+        .lpit-draft {width:96px; flex:0 0 96px; border:1px solid var(--dsw-alias-border-l3); border-radius:10px; padding:4px; box-sizing:border-box;}
+        .lpit-draft .lpit-thumb {height:54px;}
+        .lpit-inline-preview {position:relative; height:min(25dvh,220px); border-radius:8px; overflow:hidden; background:var(--dsw-alias-bg-layer-2);}
+        .lpit-inline-preview button {position:absolute; inset:5px 5px auto auto;}
+        .lpit-pair {padding-block:8px 12px; display:flex; flex-direction:column; gap:8px;}
+        .lpit-pair input {width:100%; box-sizing:border-box; background:var(--dsw-alias-bg-layer-1); color:inherit; border:1px solid var(--dsw-alias-border-l3); border-radius:8px; padding:8px; font:inherit;}
+        .lpit-dialog {box-sizing:border-box; width:min(92vw, 840px); max-height:92dvh; overflow:auto; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); border:1px solid var(--dsw-alias-border-l3); border-radius:12px; padding:14px;}
+        .lpit-dialog::backdrop {background:color-mix(in srgb, var(--dsw-alias-label-primary) 30%, var(--dsw-alias-bg-base) 55%);}
+        .lpit-dialog.lpit-confirm {width:min(92vw, 440px);}
+        .lpit-dialog h2 {margin:0 0 6px; font-size:16px; overflow-wrap:anywhere;}
+        .lpit-dialog img {display:block; max-height:68dvh; max-width:100%; margin:10px auto;}
+        .lpit-dialog .lpit-tools {margin-top:8px;}
       `;
 
       function Icon() {
-        return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
-          strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        h('rect', { x: 2, y: 2.5, width: 12, height: 11, rx: 2 }),
-        h('path', { d: 'M3 10.5 6 7.5l2 2 2-1.6 3 3.5' }), h('circle', { cx: 10.7, cy: 5.6, r: .75 }));
+        return h('svg', { width:16, height:16, viewBox:'0 0 16 16', fill:'none', stroke:'currentColor', strokeWidth:1.2,
+          strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true },
+        h('rect', { x:2, y:2.5, width:12, height:11, rx:2 }), h('path', { d:'M3 10.5 6 7.5l2 2 2-1.6 3 3.5' }),
+        h('circle', { cx:10.7, cy:5.6, r:.75 }));
       }
 
-      function button(text, onClick, properties, primary = false) {
-        return h('button', { type: 'button', className: `lpit-btn${primary ? ' lpit-btn-primary' : ''}`,
-          onClick, ...properties }, text);
+      function button(label, onClick, props = {}) {
+        return h('button', { type:'button', className:'lpit-btn', onClick, ...props }, label);
       }
 
-      function Thumbnail({ record, t }) {
-        const anchor = useRef(null);
-        const [state, setState] = useState({});
-        const [attempt, retry] = useState(0);
+      function useObjectUrl(blob) {
+        const [state, setState] = useState();
         useEffect(() => {
-          const lifetime = new AbortController();
-          let url, observer;
-          setState({});
+          if (!blob) return;
+          const url = URL.createObjectURL(blob);
+          setState({ blob, url });
+          return () => URL.revokeObjectURL(url);
+        }, [blob]);
+        return state?.blob === blob ? state?.url : undefined;
+      }
+
+      function ImageTile({ item, t, onPreview, onRemove, previewed, disabled }) {
+        const url = useObjectUrl(item.blob);
+        const [failed, setFailed] = useState(false);
+        return h('li', { className:'lpit-draft' },
+          h('button', { type:'button', className:'lpit-thumb', 'aria-pressed':previewed, 'aria-label':t('preview', { name:item.name }), onClick:onPreview },
+            failed ? t('imageFailed') : url && h('img', { src:url, alt:'', onError:() => setFailed(true) })),
+          button(t('remove'), onRemove, { className:'lpit-text', disabled, 'aria-label':t('removeName', { name:item.name }) }));
+      }
+
+      function PreviewInside({ item, t, close }) {
+        const url = useObjectUrl(item.blob);
+        const [failed, setFailed] = useState(false);
+        return h('div', { className:'lpit-inline-preview' }, failed
+          ? h('p', { role:'status' }, t('imageFailed')) : url && h('img', { src:url, alt:item.name, onError:() => setFailed(true) }),
+        button(t('closePreview'), close));
+      }
+
+      function HistoryTile({ record, t, open, disabled, desktopEnabled }) {
+        const anchor = useRef(null);
+        const [blob, setBlob] = useState();
+        const [failed, setFailed] = useState(false);
+        const [attempt, retry] = useState(0);
+        const url = useObjectUrl(blob);
+        useEffect(() => {
+          const life = new AbortController();
+          let observer;
+          setFailed(false);
           const load = async () => {
             try {
-              const blob = await controller.preview(record, lifetime.signal);
-              if (lifetime.signal.aborted) return;
-              url = URL.createObjectURL(blob);
-              setState({ url });
-            } catch {
-              if (!lifetime.signal.aborted) setState({ failed: true });
-            }
+              const image = await controller.preview(record, life.signal);
+              if (!life.signal.aborted) setBlob(image);
+            } catch { if (!life.signal.aborted) setFailed(true); }
           };
           if (typeof IntersectionObserver === 'function') {
             observer = new IntersectionObserver(entries => {
               if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); void load(); }
-            }, { rootMargin: '150px' });
-            if (anchor.current) observer.observe(anchor.current);
+            }, { rootMargin:'128px' });
+            observer.observe(anchor.current);
           } else void load();
-          return () => {
-            observer?.disconnect();
-            lifetime.abort();
-            if (url) URL.revokeObjectURL(url);
-          };
+          return () => { life.abort(); observer?.disconnect(); };
         }, [record.id, attempt]);
-        return h('div', { ref: anchor }, state.url
-          ? h('a', { className: 'lpit-thumb', href: state.url, target: '_blank', rel: 'noreferrer', 'aria-label': t('open', { name: record.name }) },
-            h('img', { src: state.url, alt: record.name, onError: () => setState({ failed: true }) }))
-          : h('div', { className: 'lpit-thumb' }, state.failed
-            ? button(`${t('imageFailed')} · ${t('retry')}`, () => retry(value => value + 1)) : h(Icon)));
+        const state = record.desktop?.state;
+        const status = state === 'saved' ? 'saved' : state === 'missing' ? 'missingFile'
+          : state === 'unavailable' && record.desktop.filename ? 'unverified' : 'unsaved';
+        return h('li', { className:'lpit-card', ref:anchor },
+          failed ? button(t('retry'), () => retry(value => value + 1))
+            : blob && url ? h('button', { className:'lpit-thumb', type:'button', 'aria-label':t('preview', { name:record.name }),
+              onClick:() => open({ id:record.id, blob }) }, h('img', { src:url, alt:'', onError:() => setFailed(true) }))
+              : h('div', { className:'lpit-thumb', 'aria-busy':true }, h(Icon)),
+          h('p', { className:'lpit-name' }, record.name), record.caption && h('p', { className:'lpit-caption' }, record.caption),
+          desktopEnabled && h('p', { className:'lpit-muted' }, t(status)), record.desktop?.filename &&
+            h('p', { className:'lpit-muted lpit-filename', title:record.desktop.filename }, t('desktopFile', record.desktop)),
+          h('div', { className:'lpit-tools' }, !blob && button(t('preview', { name:record.name }), () => open({ id:record.id }), { className:'lpit-text' }),
+            desktopEnabled && !record.desktop?.filename && button(t('save'), () => controller.retryDesktop(record.id), { className:'lpit-text', disabled })));
+      }
+
+      function HistoryDialog({ record, data, close, t, desktopEnabled }) {
+        const ref = useRef(null);
+        const heading = useId();
+        const [blob, setBlob] = useState(data.blob);
+        const [failed, setFailed] = useState();
+        const [confirmDelete, setConfirmDelete] = useState(false);
+        const [progress, setProgress] = useState();
+        const url = useObjectUrl(blob);
+        useEffect(() => { if (!ref.current.open) ref.current.showModal(); }, []);
+        useEffect(() => {
+          if (data.blob) return;
+          const life = new AbortController();
+          controller.preview(record, life.signal).then(value => { if (!life.signal.aborted) setBlob(value); },
+            () => { if (!life.signal.aborted) setFailed('imageFailed'); });
+          return () => life.abort();
+        }, [record.id]);
+        const dismiss = () => ref.current?.close();
+        const deleteImage = async () => {
+          setProgress('delete'); setFailed(undefined);
+          try { if (await controller.deleteRecord(record.id)) dismiss(); else setFailed('deleteFailed'); }
+          finally { setProgress(undefined); }
+        };
+        const saveImage = async () => {
+          setProgress('save'); setFailed(undefined);
+          try { if (!await controller.retryDesktop(record.id)) setFailed('error.desktop-unavailable'); }
+          finally { setProgress(undefined); }
+        };
+        return h('dialog', { className:'lpit-dialog', ref, onClose:close, 'aria-labelledby':heading,
+          onCancel:event => { if (progress) event.preventDefault(); } },
+        h('h2', { id:heading }, confirmDelete ? t('confirmDelete') : record.name),
+        confirmDelete ? h('p', { className:'lpit-muted' }, t('deleteHelp'))
+          : url ? h('img', { src:url, alt:record.name, onError:() => setFailed('imageFailed') }) : !failed && h('p', null, t('loading')),
+        failed && h('p', { className:'lpit-problem', role:'alert' }, t(failed)),
+        !confirmDelete && record.desktop?.state === 'saved' && h('p', { className:'lpit-muted', role:'status' }, t('saved')),
+        h('div', { className:'lpit-tools' },
+          button(t(confirmDelete ? 'cancel' : 'close'), confirmDelete ? () => { setConfirmDelete(false); setFailed(undefined); } : dismiss,
+            { autoFocus:true, disabled:!!progress }),
+          confirmDelete ? button(t('delete'), deleteImage, { disabled:!!progress })
+            : h(React.Fragment, null, desktopEnabled && !record.desktop?.filename && button(t('save'), saveImage, { disabled:!!progress }),
+              url && h('a', { href:url, download:record.name, className:'lpit-btn' }, t('download')),
+              button(t('delete'), () => setConfirmDelete(true), { disabled:!!progress }))));
+      }
+
+      function ClearHistoryDialog({ t, close, onCleared }) {
+        const ref = useRef(null);
+        const heading = useId(), description = useId();
+        const [pending, setPending] = useState(false);
+        const [failed, setFailed] = useState(false);
+        useEffect(() => { if (!ref.current.open) ref.current.showModal(); }, []);
+        return h('dialog', { ref, className:'lpit-dialog lpit-confirm', 'aria-labelledby':heading, 'aria-describedby':description,
+          onClose:close, onCancel:event => { if (pending) event.preventDefault(); }, onKeyDown:event => event.stopPropagation() },
+        h('h2', { id:heading }, t('clearTitle')),
+        h('p', { id:description, className:'lpit-muted' }, t('clearHelp')),
+        pending && h('p', { className:'lpit-muted', role:'status' }, t('clearing')),
+        failed && h('p', { className:'lpit-problem', role:'alert' }, t('clearFailed')),
+        h('div', { className:'lpit-tools' },
+          button(t('cancel'), () => ref.current.close(), { autoFocus:true, disabled:pending }),
+          button(t(pending ? 'clearing' : 'clear'), async () => {
+            setPending(true); setFailed(false);
+            try {
+              if (await controller.clearHistory()) {
+                onCleared();
+                ref.current?.close();
+              } else setFailed(true);
+            } finally { setPending(false); }
+          }, { className:'lpit-btn lpit-problem', disabled:pending || failed })));
       }
 
       function Panel({ t }) {
         const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+        const [caption, setCaption] = useState('');
+        const [previewId, setPreviewId] = useState();
+        const [dialog, setDialog] = useState();
+        const [clearOpen, setClearOpen] = useState(false);
+        const [pair, setPair] = useState(false);
         const [code, setCode] = useState('');
-        const [showCode, setShowCode] = useState(false);
-        const [copyStatus, setCopyStatus] = useState('');
-        const [allowSync, setAllowSync] = useState(false);
-        const input = useRef(null);
+        const [feedback, setFeedback] = useState();
+        const [copy, setCopy] = useState();
+        const [dragging, setDragging] = useState(false);
+        const file = useRef(null), text = useRef(null), scroll = useRef(null), atEnd = useRef(true);
+        const last = state.records.at(-1)?.id;
+        useEffect(() => { if (scroll.current && atEnd.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [last]);
+        useEffect(() => { setCaption(''); setPreviewId(undefined); setDialog(undefined); setClearOpen(false); setFeedback(undefined); setPair(false); }, [state.revision]);
+        useEffect(() => {
+          if (state.hasVault && window.matchMedia('(pointer: fine)').matches) text.current?.focus({ preventScroll:true });
+        }, [state.hasVault, state.revision]);
+        const preview = state.drafts.find(item => item.id === previewId);
+        const current = state.records.find(item => item.id === dialog?.id);
+        useEffect(() => {
+          if (dialog && !current) {
+            setDialog(undefined);
+            setFeedback('recordGone');
+            text.current?.focus({ preventScroll:true });
+          }
+        }, [dialog, current]);
         const issue = state.issue ?? state.netIssue;
         const issueKey = issue && Object.hasOwn(messages.en, `error.${issue}`) ? `error.${issue}` : 'error.generic';
-        const unavailable = state.busy || state.folderBusy;
-        const accept = files => { if (files.length && !unavailable) void controller.send([...files]); };
-        const pairForm = h('details', null, h('summary', null, t('pairHeading')),
-          h('form', { className: 'lpit-block', onSubmit: event => {
-            event.preventDefault();
-            if (code.trim() && !unavailable) { void controller.pair(code); setShowCode(false); setCopyStatus(''); }
-          } }, state.hasVault && h('p', { className: 'lpit-muted' }, t('switchInfo')),
-          h('label', { className: 'lpit-muted' }, t('pairCode'), h('input', { type: 'text', autoComplete: 'off', spellCheck: false,
-            value: code, maxLength: 64, onChange: event => setCode(event.currentTarget.value) })),
-          h('div', null, button(t('pair'), undefined, { type: 'submit', disabled: unavailable || !code.trim() }))));
-        const pairing = showCode && h('section', { className: 'lpit-block' },
-          h('p', { className: 'lpit-muted' }, t('pairingWarning')),
-          h('label', { className: 'lpit-muted' }, t('pairCode'), h('input', { type: 'text', readOnly: true, spellCheck: false,
-            autoComplete: 'off', value: controller.revealCode() ?? '', onFocus: event => event.currentTarget.select() })),
-          h('div', { className: 'lpit-tools' }, button(t('copy'), async () => {
-            try { await navigator.clipboard.writeText(controller.revealCode()); setCopyStatus('copied'); }
-            catch { setCopyStatus('copyFailed'); }
-          }), button(t('closePair'), () => { setShowCode(false); setCopyStatus(''); })),
-          copyStatus && h('p', { className: 'lpit-muted', role: 'status' }, t(copyStatus)), pairForm);
-        const controls = h('section', { className: 'lpit-block' },
-          h('p', { className: 'lpit-muted' }, t(state.supported ? 'folderHelp' : 'unsupported')),
-          state.supported && (!state.folderName || state.status === 'folder-changed') && h('label', { className: 'lpit-muted lpit-consent' },
-            h('input', { type: 'checkbox', checked: allowSync, onChange: event => setAllowSync(event.currentTarget.checked) }), t('folderRisk')),
-          state.supported && h('div', { className: 'lpit-tools' },
-            (!state.folderName || state.status === 'folder-changed') && button(t('connect'), () => {
-              if (allowSync) { controller.connectFolder(); setAllowSync(false); }
-            }, { disabled: unavailable || !allowSync }),
-            state.status === 'permission' && button(t('resume'), controller.resumeFolder, { disabled: unavailable }),
-            state.folderName && button(t('disconnect'), controller.disconnect, { disabled: unavailable }),
-            state.folderName && button(t('check'), controller.refresh, { disabled: unavailable })),
-          state.status !== 'idle' && h('p', { className: 'lpit-state' }, t(`status.${state.status}`, { name: state.folderName ?? '' })));
-        return h('section', { className: 'lpit', 'aria-label': t('panel'), onPaste: event => {
-          if (!state.hasVault || event.target instanceof HTMLInputElement) return;
-          const files = [...event.clipboardData.files];
-          if (files.length) { event.preventDefault(); accept(files); }
-        }, onDragOver: event => {
-          if (state.hasVault && event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; }
-        }, onDrop: event => {
-          if (state.hasVault && event.dataTransfer.files.length) { event.preventDefault(); accept(event.dataTransfer.files); }
-        } }, h('style', null, css), h('div', { className: 'lpit-inner' },
-          h('header', { className: 'lpit-hdr' }, h('div', null, h('h1', null, t('panel')), h('p', { className: 'lpit-muted' }, t('intro'))),
-            state.hasVault && button(t('device'), () => { setShowCode(value => !value); setCopyStatus(''); }, { 'aria-expanded': showCode })),
-          issue && h('p', { className: 'lpit-error', role: 'alert' }, t(issueKey)),
-          !state.ready ? h('p', { className: 'lpit-muted', role: 'status' }, t('loading'))
-            : !state.hasVault ? h('section', { className: 'lpit-block' }, h('p', null, t('setup')),
-              h('div', null, button(t('create'), controller.create, { disabled: unavailable }, true)), pairForm)
-              : h(React.Fragment, null, pairing, controls,
-                h('section', { className: 'lpit-block' },
-                  h('div', { className: 'lpit-tools' }, h('input', { ref: input, className: 'lpit-input', type: 'file', multiple: true,
-                    accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif', onChange: event => {
-                      accept(event.currentTarget.files); event.currentTarget.value = '';
-                    } }), button(t(state.busy ? 'sending' : 'send'), () => input.current?.click(), { disabled: unavailable }, true),
-                  h('p', { className: 'lpit-muted' }, t('sendHelp'))),
-                  h('p', { className: 'lpit-muted', role: 'status' }, state.notice ? t(`notice.${state.notice.type}`, { count: state.notice.count }) : ''),
-                  state.records.length === 0 ? h('p', { className: 'lpit-muted' }, t('empty'))
-                    : h('ul', { className: 'lpit-list' }, ...[...state.records].reverse().map(record => h('li', { key: record.id, className: 'lpit-item' },
-                      h(Thumbnail, { record, t }), h('p', { className: 'lpit-state' }, record.name),
-                      h('p', { className: 'lpit-muted' }, new Date(record.time).toLocaleString()),
-                      state.folderName && h('p', { className: 'lpit-muted' }, t(state.mapping?.get(record.id)?.status === 'saved' ? 'saved' : 'pending')))))))));
+        const focus = () => text.current?.focus({ preventScroll:true });
+        const add = files => {
+          if (!files.length) return;
+          if (state.busy) { setFeedback('busy'); return; }
+          setFeedback(undefined);
+          focus();
+          void controller.stage([...files]).then(focus);
+        };
+        const clearCommand = composer.startsNew(caption);
+        const send = async () => {
+          if (state.busy || clearOpen) return;
+          if (clearCommand) {
+            if (composer.isNew(caption)) { setFeedback(undefined); setClearOpen(true); }
+            else setFeedback('newUsage');
+            return;
+          }
+          if (!state.drafts.length) { setFeedback('addFirst'); return; }
+          setFeedback(undefined); setPreviewId(undefined); atEnd.current = true;
+          const result = await controller.sendDrafts(caption);
+          if (result && !result.remaining) setCaption(current => current === caption ? '' : current);
+          if (document.activeElement === document.body) focus();
+        };
+        const notice = state.notice;
+        const pairBox = h('div', { className:'lpit-pair lpit-wrap' }, state.hasVault && h(React.Fragment, null,
+          h('p', { className:'lpit-muted' }, t('pairTitle')), h('p', { className:'lpit-muted' }, t('pairWarning')),
+          h('label', null, t('code'), h('input', { type:'text', readOnly:true, value:controller.revealCode() ?? '', onFocus:event => event.currentTarget.select() })),
+          h('div', { className:'lpit-tools' }, button(t('copy'), async () => {
+            try { await navigator.clipboard.writeText(controller.revealCode()); setCopy('copied'); }
+            catch { setCopy('copyFailed'); }
+          }), copy && h('p', { role:'status', className:'lpit-muted' }, t(copy)))),
+        h('form', { className:'lpit-pair', onSubmit:event => { event.preventDefault(); if (code.trim() && !state.busy) void controller.pair(code); } },
+          state.drafts.length > 0 && h('p', { className:'lpit-muted' }, t('switchWarning')),
+          h('label', null, t('enterCode'), h('input', { type:'text', value:code, maxLength:64, autoComplete:'off', spellCheck:false,
+            onChange:event => setCode(event.currentTarget.value) })),
+          h('div', null, button(t('open'), undefined, { type:'submit', disabled:!code.trim() || state.busy }))));
+        return h('section', { className:'lpit', 'aria-label':t('panel'), onPaste:event => {
+          if (!state.hasVault || dialog || clearOpen || !event.clipboardData.files.length) return;
+          if (event.target instanceof HTMLInputElement) return;
+          event.preventDefault(); add(event.clipboardData.files);
+        }, onDragOver:event => {
+          if (!state.hasVault || !event.dataTransfer.types.includes('Files')) return;
+          const blocked = state.busy || dialog || clearOpen;
+          event.preventDefault(); setDragging(!blocked); event.dataTransfer.dropEffect = blocked ? 'none' : 'copy';
+        }, onDragLeave:event => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+        }, onDrop:event => {
+          setDragging(false);
+          if (state.hasVault && event.dataTransfer.files.length) { event.preventDefault(); if (!dialog && !clearOpen) add(event.dataTransfer.files); }
+        } }, h('style', null, css),
+        h('header', { className:'lpit-header lpit-wrap' }, h('div', null, h('h1', null, t('panel')), h('p', { className:'lpit-muted' }, t('intro'))),
+          state.ready && button(t('pair'), () => setPair(value => !value), { 'aria-expanded':pair })), pair && pairBox,
+        h('div', { className:'lpit-scroll', ref:scroll, onScroll:event => {
+          const box = event.currentTarget; atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+        } }, !state.ready ? h('p', { className:'lpit-wrap' }, t('loading')) : !state.hasVault
+          ? h('div', { className:'lpit-wrap' }, issue && h('p', { role:'alert', className:'lpit-problem' }, t(issueKey)),
+            button(t('start'), controller.create, { className:'lpit-btn lpit-primary', disabled:state.busy }))
+          : state.records.length > 0 ? h('ul', { className:'lpit-wrap lpit-list' }, ...state.records.map(record => h(HistoryTile, { key:record.id, record, t, open:setDialog, disabled:state.busy, desktopEnabled:state.desktopEnabled })))
+            : !state.netIssue && h('p', { className:'lpit-wrap lpit-muted' }, t(state.recordsLoaded ? 'empty' : 'loading'))),
+        state.hasVault && h('form', { className:'lpit-wrap lpit-composer', 'aria-label':t('composer'), onSubmit:event => { event.preventDefault(); void send(); } },
+          h('div', { className:`lpit-box${dragging ? ' lpit-drag' : ''}` },
+            state.drafts.length > 0 && h(React.Fragment, null,
+              h('p', { className:'lpit-muted', role:'status' }, t('pending', { count:state.drafts.length })),
+              h('ul', { className:'lpit-rail' }, ...state.drafts.map(item => h(ImageTile, { key:item.id, item, t, disabled:state.busy, previewed:previewId === item.id,
+                onPreview:() => { setPreviewId(previous => previous === item.id ? undefined : item.id); focus(); },
+                onRemove:() => { controller.removeDraft(item.id); focus(); } })))),
+            preview && h(PreviewInside, { key:preview.id, item:preview, t, close:() => { setPreviewId(undefined); focus(); } }),
+            h('textarea', { ref:text, rows:2, maxLength:180, value:caption, placeholder:t('caption'), 'aria-label':t('caption'),
+              onChange:event => { setCaption(event.currentTarget.value); setFeedback(undefined); }, onKeyDown:event => {
+                if (event.key === 'Escape' && preview && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                  setPreviewId(undefined); event.stopPropagation();
+                }
+                if (composer.enterToSend(event.nativeEvent)) { event.preventDefault(); void send(); }
+              } }),
+            h('div', { className:'lpit-tools lpit-composer-tools' },
+              h('input', { ref:file, hidden:true, type:'file', multiple:true, accept:'image/png,image/jpeg,image/webp,image/gif,image/avif',
+                onChange:event => { add(event.currentTarget.files); event.currentTarget.value = ''; } }),
+              button(t('choose'), () => file.current?.click(), { disabled:state.busy }),
+              button(t(state.sending ? 'sending' : clearCommand ? 'clear' : state.desktopEnabled ? 'sendDesktop' : 'send'), undefined,
+                { type:'submit', className:'lpit-btn lpit-primary', disabled:state.busy || (!clearCommand && !state.drafts.length), 'aria-keyshortcuts':'Enter' })),
+            h('p', { className:'lpit-muted' }, `${t('hint')} ${t('newHint')}`),
+            feedback && h('p', { className:'lpit-muted', role:'status' }, t(feedback)),
+            issue && h('p', { className:'lpit-problem', role:'alert' }, t(issueKey)),
+            notice && h('p', { className:'lpit-muted', role:'status' }, ['saved','pending','sent','unsent'].filter(key => notice[key] > 0)
+              .map(key => t(`notice.${key}`, { count:notice[key] })).join(' ')))),
+        current && h(HistoryDialog, { key:current.id, record:current, data:dialog, t, desktopEnabled:state.desktopEnabled, close:() => setDialog(undefined) }),
+        clearOpen && h(ClearHistoryDialog, { t, close:() => { setClearOpen(false); focus(); }, onCleared:() => {
+          setCaption(currentCaption => composer.isNew(currentCaption) ? '' : currentCaption);
+          setFeedback('cleared'); setDialog(undefined); atEnd.current = true;
+        } }));
       }
 
       ctx.effect(() => ctx.locale.register(ns, messages));
       const translate = ctx.locale.bind(ns);
-      ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ns, locale: ns }, Panel));
-      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ns,
-        locale: ns, order: 50, label: () => translate('panel') }, Icon));
+      ctx.slots.inject('main', () => ctx.slots.register({ name:'main', key:ns, locale:ns }, Panel));
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name:'sidebar.panellist', id:ns, locale:ns,
+        order:50, label:() => translate('panel') }, Icon));
     }
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        const controller = createTransferController({ folderSync: createFolderSync(), vaultCrypto: createVaultCrypto() });
+        const vaultCrypto = createVaultCrypto();
+        const composer = createImageComposer(vaultCrypto);
+        const controller = createTransferController({ vaultCrypto, composer });
         ctx.effect(() => controller.start());
-        createTransferPanel(React, controller, ctx);
+        createTransferPanel(React, controller, ctx, composer);
       },
     };
   },

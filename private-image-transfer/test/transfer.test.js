@@ -11,7 +11,7 @@ const cryptoBox = createVaultCrypto();
 const img = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WVvUAAAAASUVORK5CYII=', 'base64'));
 const meta = { name: '测试图.png', bytes: img.byteLength, mediaType: 'image/png', time: 1000 };
 
-async function host(t) {
+async function host(t, options) {
   const parent = resolve(tmpdir());
   const target = await mkdtemp(join(parent, 'dsh-transfer-test-'));
   t.after(() => {
@@ -20,13 +20,15 @@ async function host(t) {
     return rm(target, { recursive: true });
   });
   const root = join(target, 'data');
-  const handle = createHandler(root);
-  const call = (op, token, { id, payload, meta, site = 'same-origin', declared } = {}) => {
+  const handle = createHandler(root, options);
+  const call = (op, token, { id, payload, meta, site = 'same-origin', declared, type, name } = {}) => {
     const url = new URL(`${routePath}?op=${op}`, 'http://dsh.internal');
     const headers = { 'sec-fetch-site': site, 'x-dsh-transfer-key': token };
     if (id) url.searchParams.set('id', id);
-    if (payload) Object.assign(headers, { 'content-type': 'application/octet-stream',
-      'content-length': String(declared ?? payload.byteLength), 'x-dsh-transfer-meta': meta });
+    if (payload) Object.assign(headers, { 'content-type': type ?? 'application/octet-stream',
+      'content-length': String(declared ?? payload.byteLength) });
+    if (meta !== undefined) headers['x-dsh-transfer-meta'] = meta;
+    if (name !== undefined) headers['x-dsh-transfer-name'] = Buffer.from(name).toString('base64url');
     return handle(new Request(url, { method: 'POST', headers, body: payload }));
   };
   return { root, call };

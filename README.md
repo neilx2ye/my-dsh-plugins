@@ -24,7 +24,7 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `shopify-graphql/` | `@local/shopify-graphql` | 0.4.0 | Shopify Admin GraphQL with per-user store settings, write approval by default, and per-store policy controls |
 | `weixin-bridge/` | `@local/weixin-bridge` | 0.2.0 | WeChat Bot via iLink QR sign-in and outbound long polling, with optional Personal Agent identity binding |
 | `wecom-bridge/` | `@local/wecom-bridge` | 0.1.0 | WeCom AI Bot over an outbound WebSocket, with a member allowlist and Personal Agent identity binding |
-| `private-image-transfer/` | `@local/private-image-transfer` | 1.0.0 | Encrypted browser-to-browser image transfer and opt-in desktop folder sync |
+| `private-image-transfer/` | `@local/private-image-transfer` | 1.3.1 | Encrypted image conversations with previews, descriptions, and opt-in Host folder delivery |
 | `save-chat-image/` | `@local/save-chat-image` | 1.0.0 | Save chat and preview images to the browser device via the local file picker |
 | `evoxt-traffic/` | `@local/evoxt-traffic` | 1.0.0 | Evoxt VPS bandwidth usage in the sidebar, with per-profile credentials |
 
@@ -58,7 +58,7 @@ https://github.com/<owner>/<repo>/releases/download/v0.32.0/local-codex-fast-mod
 https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.39.0/local-private-image-transfer-1.3.1.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.38.0/local-evoxt-traffic-1.0.0.tgz
 ```
@@ -89,7 +89,7 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-shopify-graphql-0.4.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.35.0/local-weixin-bridge-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-wecom-bridge-0.1.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-private-image-transfer-1.0.0.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.39.0/local-private-image-transfer-1.3.1.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.37.0/local-save-chat-image-1.0.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.38.0/local-evoxt-traffic-1.0.0.tgz
 ```
