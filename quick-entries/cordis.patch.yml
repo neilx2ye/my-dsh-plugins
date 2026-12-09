@@ -1,0 +1,3 @@
+- insert:
+    - id: quick-entries
+      name: '@local/quick-entries'

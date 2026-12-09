@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Quick entries",
+    "description": "Open Quick entries in the sidebar and select New group in the dialog header. Add, edit, and copy multiline values. Ordinary groups store plain text. For encrypted groups your browser encrypts values before uploading; group names and keys remain visible, and a lost password cannot be recovered. MFA entries in encrypted groups generate six-digit codes locally in the browser."
+  }
+}

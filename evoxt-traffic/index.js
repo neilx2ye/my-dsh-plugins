@@ -4,18 +4,14 @@ export const inject = ['connection', 'credentials'];
 const KEY = 'evoxt-traffic/vps';
 const ROUTE = '/api/evoxt-traffic';
 const ENDPOINT = 'https://api.evoxt.com/listserver';
-const HALF_HOUR = 30 * 60_000;
-const HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: 'numeric', hourCycle: 'h23' });
+const POLL_INTERVAL = 60_000;
+const MAX_BACKOFF = 15 * POLL_INTERVAL;
+const MAX_TIMER_DELAY = 2_147_483_647;
 
-export function inPollingWindow(now) {
-  return Number(HOUR.format(now)) >= 8;
-}
-
-export function nextPollAt(now) {
-  // Beijing (UTC+8) boundaries are also UTC :00/:30. Skip the entire quiet window.
-  let candidate = (Math.floor(now / HALF_HOUR) + 1) * HALF_HOUR;
-  while (!inPollingWindow(candidate)) candidate += HALF_HOUR;
-  return candidate;
+function retryAfterAt(header, now) {
+  if (!header) return null;
+  const deadline = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
+  return Number.isSafeInteger(deadline) && deadline > now ? deadline : null;
 }
 
 function field(value, max = 256) {
@@ -99,6 +95,10 @@ export async function queryTraffic(binding, signal, fetcher = fetch, clock = Dat
       headers: { accept: 'application/json', authorization: `Basic ${token}` },
       signal: AbortSignal.any([signal, timeout]),
     });
+    if (response.status === 429) {
+      void response.body?.cancel().catch(() => {});
+      return { ...rejected('http', 429), retryAt: retryAfterAt(response.headers.get('retry-after'), clock()) };
+    }
     raw = await response.json();
   } catch (error) {
     if (signal.aborted) throw signal.reason;
@@ -123,23 +123,36 @@ export function createMonitor({ clock = Date.now, query = queryTraffic, timers =
   let binding = null;
   let status = 'unconfigured';
   let sample = null;
-  let attempt = -1;
+  let nextPollAt = null;
+  let backoff = POLL_INTERVAL;
+  let limitedUntil = 0;
   let active;
   let timer;
   let disposed = false;
 
+  function observeLimit(result) {
+    if (result.diagnostic?.httpStatus !== 429) return false;
+    backoff = Math.min(backoff * 2, MAX_BACKOFF);
+    limitedUntil = Math.max(limitedUntil, clock() + backoff, result.retryAt ?? 0);
+    if (binding) {
+      nextPollAt = Math.max(nextPollAt, limitedUntil);
+      status = 'unavailable';
+    }
+    return true;
+  }
+
   function tick() {
-    if (disposed) return;
     timers.clearTimeout(timer);
+    if (disposed || !binding || active) return;
     const now = clock();
-    if (!binding) return;
-    timer = timers.setTimeout(tick, nextPollAt(now) - now);
-    timer?.unref?.();
-    const slot = Math.floor(now / HALF_HOUR);
-    if (!inPollingWindow(now) || active || slot === attempt) return;
-    attempt = slot;
+    if (now < nextPollAt) {
+      timer = timers.setTimeout(tick, Math.min(nextPollAt - now, MAX_TIMER_DELAY));
+      timer?.unref?.();
+      return;
+    }
     const controller = new AbortController();
     active = controller;
+    nextPollAt = now + POLL_INTERVAL;
     const current = binding;
     void (async () => {
       try {
@@ -147,28 +160,40 @@ export function createMonitor({ clock = Date.now, query = queryTraffic, timers =
         if (active !== controller) return;
         status = result.status;
         if (result.sample) sample = result.sample;
+        if (!observeLimit(result) && clock() >= limitedUntil) backoff = POLL_INTERVAL;
       } catch {
         if (active === controller) status = 'unavailable';
       } finally {
-        if (active === controller) active = undefined;
+        if (active === controller) {
+          active = undefined;
+          tick();
+        }
       }
     })();
   }
 
   return {
+    async validate(value, signal) {
+      if (clock() < limitedUntil) return rejected('http', 429);
+      const result = await query(value, signal);
+      if (!disposed && observeLimit(result)) tick();
+      return result;
+    },
     bind(value, validated) {
       if (disposed) return;
       active?.abort();
       active = undefined;
       binding = value;
       sample = validated?.sample ?? null;
-      attempt = validated ? Math.floor(validated.startedAt / HALF_HOUR) : -1;
+      const firstPoll = validated ? validated.startedAt + POLL_INTERVAL : clock();
+      nextPollAt = value ? Math.max(firstPoll, limitedUntil) : null;
+      if (clock() >= limitedUntil) backoff = POLL_INTERVAL;
       status = sample ? 'ok' : value ? 'waiting' : 'unconfigured';
       tick();
     },
     read() {
-      const now = clock();
-      return { status, sample, inWindow: inPollingWindow(now), nextPollAt: binding ? nextPollAt(now) : null };
+      // Keep the existing sidebar response compatible; the polling window is now always open.
+      return { status, sample, inWindow: true, nextPollAt };
     },
     dispose() {
       disposed = true;
@@ -210,22 +235,18 @@ export async function apply(ctx) {
         const commit = queue.then(async () => {
           if (disposed || request.signal.aborted) return reply({ error: 'save-failed' }, 503);
           const startedAt = Date.now();
-          let validated;
-          // A typo must not replace a working connection during the active window.
-          if (inPollingWindow(startedAt)) {
-            let result;
-            try { result = await queryTraffic(binding, request.signal); } catch { /* Return a safe error below. */ }
-            if (result?.status !== 'ok') {
-              return reply({
-                error: result?.status === 'unauthorized' ? 'unauthorized' : 'unavailable',
-                diagnostic: result?.diagnostic,
-              }, 422);
-            }
-            validated = { startedAt, sample: result.sample };
+          // A typo must not replace a working connection, including at night.
+          let result;
+          try { result = await monitor.validate(binding, request.signal); } catch { /* Return a safe error below. */ }
+          if (result?.status !== 'ok') {
+            return reply({
+              error: result?.status === 'unauthorized' ? 'unauthorized' : 'unavailable',
+              diagnostic: result?.diagnostic,
+            }, 422);
           }
           if (disposed || request.signal.aborted) return reply({ error: 'save-failed' }, 503);
           await ctx.credentials.modifyRecord(KEY, () => ({ kind: 'grant', payload: binding }));
-          monitor.bind(binding, validated);
+          monitor.bind(binding, { startedAt, sample: result.sample });
           return reply(monitor.read());
         });
         queue = commit.catch(() => {});

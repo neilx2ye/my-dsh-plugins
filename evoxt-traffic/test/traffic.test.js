@@ -1,23 +1,12 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
-import { apply, createMonitor, inPollingWindow, nextPollAt, parseTraffic, queryTraffic, readBinding } from '../index.js';
+import { apply, createMonitor, parseTraffic, queryTraffic, readBinding } from '../index.js';
 
 const when = (text) => Date.parse(`2026-12-08T${text}+08:00`);
 const binding = { username: 'test user', target: '3879', publicKey: 'test-public', privateKey: 'test-private' };
 const raw = { hostname: 'example-host', bandwidth: '125', used_bandwidth: '1.34', password: 'must-not-escape' };
-const utc = ms => new Date(ms).toISOString();
-
-test('Beijing 08:00 inclusive, midnight exclusive; no overnight poll', () => {
-  assert.equal(inPollingWindow(when('00:00:00')), false);
-  assert.equal(inPollingWindow(when('07:59:59')), false);
-  assert.equal(inPollingWindow(when('08:00:00')), true);
-  assert.equal(inPollingWindow(when('23:59:59')), true);
-  assert.equal(nextPollAt(when('07:59:59')), when('08:00:00'));
-  assert.equal(nextPollAt(when('08:00:00')), when('08:30:00'));
-  assert.equal(nextPollAt(when('23:29:59')), when('23:30:00'));
-  assert.equal(utc(nextPollAt(when('23:30:00'))), '2026-12-09T00:00:00.000Z');
-});
+const MINUTE = 60_000;
 
 test('binding requires credentials and a positive ID or an IP', () => {
   assert.deepEqual(readBinding(binding), binding);
@@ -51,8 +40,20 @@ test('build the documented Basic Auth request and handle 200 error bodies', asyn
   assert.equal((await run(binding, raw, 200, 'serviceid')).sample.host, 'example-host');
   assert.deepEqual(await run({ ...binding, target: '192.0.2.1' }, { error: 'Unauthorized' }, 200, 'serverip'),
     { status: 'unauthorized', diagnostic: { code: 'auth', httpStatus: 200 } });
-  assert.deepEqual(await run(binding, {}, 429, 'serviceid'),
-    { status: 'unavailable', diagnostic: { code: 'http', httpStatus: 429 } });
+});
+
+test('429 recognizes Retry-After seconds and HTTP dates even for non-JSON responses', async () => {
+  const start = when('00:00:00');
+  const signal = new AbortController().signal;
+  for (const [header, expected] of [[undefined, null], ['invalid', null], ['0', null],
+    ['180', start + 3 * MINUTE], [new Date(start + 5 * MINUTE).toUTCString(), start + 5 * MINUTE]]) {
+    const response = new Response('must-not-escape', {
+      status: 429, headers: header === undefined ? {} : { 'retry-after': header },
+    });
+    assert.deepEqual(await queryTraffic(binding, signal, async () => response, () => start), {
+      status: 'unavailable', diagnostic: { code: 'http', httpStatus: 429 }, retryAt: expected,
+    });
+  }
 });
 
 test('diagnostic uses only classified reasons, HTTP statuses and field states', async () => {
@@ -88,58 +89,126 @@ test('diagnostic distinguishes timeout from user cancellation', async (t) => {
   await assert.rejects(queryTraffic(binding, caller.signal, fetcher), { name: 'AbortError' });
 });
 
-function fakeTimers() {
-  let now = when('07:59:59');
+function fakeTimers(start = when('23:59:30')) {
+  let now = start;
   let next;
   return {
     clock: () => now,
     setTimeout(fn, delay) { next = { fn, at: now + delay }; return next; },
     clearTimeout(id) { if (id === next) next = undefined; },
-    async fire() { now = next.at; next.fn(); await setImmediate(); },
+    async fire(lateBy = 0) { now = next.at + lateBy; next.fn(); await setImmediate(); },
     next: () => next?.at,
   };
 }
 
-test('one host sampler retains last success on failures, skips nights and disposes', async () => {
+test('one host sampler polls every minute across midnight and retains last success on failure', async () => {
   const timers = fakeTimers();
-  let calls = 0;
+  const start = timers.clock();
+  const calls = [];
   const monitor = createMonitor({ timers, clock: timers.clock, async query() {
-    if (++calls === 1) return { status: 'ok', sample: parseTraffic(raw, 'VPS', timers.clock()) };
+    calls.push(timers.clock());
+    if (calls.length === 1) return { status: 'ok', sample: parseTraffic(raw, 'VPS', timers.clock()) };
     throw new Error('no upstream');
   } });
   monitor.bind(binding);
-  assert.equal(calls, 0);
-  assert.equal(timers.next(), when('08:00:00'));
-  await timers.fire();
+  await setImmediate();
   assert.equal(monitor.read().sample.host, 'example-host');
-  for (let i = 1; i <= 31; i++) await timers.fire();
-  assert.equal(calls, 32); // 08:00, 08:30, …, 23:30.
-  assert.equal(monitor.read().status, 'unavailable');
-  assert.equal(monitor.read().sample.sampledAt, when('08:00:00'));
-  assert.equal(utc(timers.next()), '2026-12-09T00:00:00.000Z');
+  assert.equal(timers.next(), start + MINUTE);
+  await timers.fire();
+  // A delayed timer does not cause a burst or shorten the interval after firing.
+  await timers.fire(3 * MINUTE);
   for (let i = 0; i < 10; i++) monitor.read();
-  assert.equal(calls, 32);
+  assert.deepEqual(calls, [start, start + MINUTE, start + 5 * MINUTE]);
+  assert.equal(monitor.read().status, 'unavailable');
+  assert.equal(monitor.read().sample.sampledAt, start);
+  assert.equal(monitor.read().inWindow, true);
+  assert.equal(monitor.read().nextPollAt, start + 6 * MINUTE);
   monitor.dispose();
   assert.equal(timers.next(), undefined);
 });
 
-test('validated binding reuses that sample without polling twice in the same slot', async () => {
+test('rate limits preserve the sample, honor longer Retry-After, and return to one minute after recovery', async () => {
   const timers = fakeTimers();
-  timers.setTimeout(() => {}, 1000);
+  const rateLimited = { status: 'unavailable', diagnostic: { code: 'http', httpStatus: 429 } };
+  const sample = parseTraffic(raw, 'VPS', timers.clock());
+  let calls = 0;
+  const monitor = createMonitor({ timers, clock: timers.clock, async query() {
+    calls++;
+    if (calls === 2) return { ...rateLimited, retryAt: timers.clock() + 20 * MINUTE };
+    if (calls >= 3 && calls <= 7) return rateLimited;
+    return { status: 'ok', sample };
+  } });
+  monitor.bind(binding);
+  await setImmediate();
+  for (const expectedMinutes of [20, 4, 8, 15, 15, 15, 1]) {
+    await timers.fire();
+    assert.equal(timers.next() - timers.clock(), expectedMinutes * MINUTE);
+    assert.equal(monitor.read().nextPollAt, timers.next());
+    assert.equal(monitor.read().sample, sample);
+  }
+  monitor.dispose();
+});
+
+test('scheduled checks and binding validation share the same rate-limit cooldown', async () => {
+  const timers = fakeTimers();
+  const start = timers.clock();
+  const signal = new AbortController().signal;
+  const calls = [];
+  const rateLimited = () => ({
+    status: 'unavailable', diagnostic: { code: 'http', httpStatus: 429 }, retryAt: timers.clock() + 5 * MINUTE,
+  });
+  const monitor = createMonitor({ timers, clock: timers.clock, async query() {
+    calls.push(timers.clock());
+    if (calls.length !== 2) return rateLimited();
+    return { status: 'ok', sample: parseTraffic(raw, 'VPS', timers.clock()) };
+  } });
+  monitor.bind(binding);
+  await setImmediate();
+  assert.equal((await monitor.validate(binding, signal)).diagnostic.httpStatus, 429);
+  assert.deepEqual(calls, [start]);
   await timers.fire();
+  assert.equal(timers.next(), start + 6 * MINUTE);
+  assert.equal((await monitor.validate(binding, signal)).diagnostic.httpStatus, 429);
+  assert.equal(timers.next(), start + 10 * MINUTE);
+  assert.equal((await monitor.validate(binding, signal)).diagnostic.httpStatus, 429);
+  assert.deepEqual(calls, [start, start + 5 * MINUTE, start + 5 * MINUTE]);
+  monitor.dispose();
+});
+
+test('disposing during a pending query aborts it without starting another timer', async () => {
+  const timers = fakeTimers();
+  const { promise, resolve } = Promise.withResolvers();
+  let pendingSignal;
+  const monitor = createMonitor({ timers, clock: timers.clock, query(_binding, signal) {
+    pendingSignal = signal;
+    return promise;
+  } });
+  monitor.bind(binding);
+  assert.equal(timers.next(), undefined);
+  monitor.dispose();
+  assert.equal(pendingSignal.aborted, true);
+  resolve({ status: 'ok', sample: parseTraffic(raw, 'VPS', timers.clock()) });
+  await setImmediate();
+  assert.equal(monitor.read().sample, null);
+  assert.equal(timers.next(), undefined);
+});
+
+test('validated binding reuses that sample and waits one minute between requests', async () => {
+  const timers = fakeTimers();
   let calls = 0;
   const monitor = createMonitor({ timers, clock: timers.clock, async query() { calls++; return { status: 'unavailable' }; } });
   const sample = parseTraffic(raw, 'VPS', timers.clock());
   monitor.bind(binding, { sample, startedAt: timers.clock() });
   assert.equal(monitor.read().sample, sample);
   assert.equal(calls, 0);
+  assert.equal(timers.next(), timers.clock() + MINUTE);
   await timers.fire();
   assert.equal(calls, 1);
   monitor.dispose();
 });
 
-test('binding route only stores validated credentials in-window and never returns them', async (t) => {
-  t.mock.method(Date, 'now', () => when('16:00:00'));
+test('binding route validates even at night and never returns the credentials', async (t) => {
+  t.mock.method(Date, 'now', () => when('02:00:00'));
   let successful = false;
   t.mock.method(globalThis, 'fetch', async () => Response.json(successful ? raw : {
     error: 'Unauthorized', 'error-msg': `Invalid username: ${binding.username}`, password: raw.password,
@@ -169,7 +238,10 @@ test('binding route only stores validated credentials in-window and never return
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const body = await response.json();
-    assert.deepEqual(body.sample, parseTraffic(raw, 'VPS', when('16:00:00')));
+    assert.deepEqual(body, {
+      status: 'ok', sample: parseTraffic(raw, 'VPS', when('02:00:00')), inWindow: true,
+      nextPollAt: when('02:01:00'),
+    });
     assert.deepEqual(saved, { kind: 'grant', payload: binding });
     successful = false;
     assert.equal((await post({ ...binding, privateKey: 'typo' })).status, 422);
