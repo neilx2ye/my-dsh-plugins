@@ -8,7 +8,7 @@ DeepSeek Harness (DSH) plugin bundles, released from this one repository.
 | `command-runner/` | `@local/command-runner` | 0.2.0 | Floating, tabbed shell window in DSH Web: one command at a time — a new command stops the previous one, and closing the window leaves the current one running |
 | `codex-images/` | `@local/codex-images` | 0.1.6 | Project image gallery and Codex generation with cross-project concurrency and same-project queuing |
 | `codex-login/` | `@local/codex-login` | 0.1.0 | **Sign in ChatGPT / Codex** from Settings → Models, so the `openai-codex` route spends the subscription instead of an API key; the device-code flow runs on the Host, the page never sees the token |
-| `model-quota/` | `@local/model-quota` | 0.2.1 | Codex and Kimi Code subscription quota with clearer Web and authentication error messages |
+| `model-quota/` | `@local/model-quota` | 0.2.2 | Codex and Kimi Code subscription quota showing only the windows each plan actually has |
 | `git-explorer/` | `@local/git-explorer` | 0.5.2 | Git browser for the current workspace |
 | `mcp-settings/` | `@local/mcp-settings` | 0.1.1 | Manage MCP servers from DSH Web |
 | `user-switcher/` | `@local/user-switcher` | 0.2.2 | Linux: choose the account every Bash command runs as (`setpriv`), and open each account its own DSH instance with its own home |
@@ -43,7 +43,7 @@ https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-dsh-artifacts-
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz
-https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-model-quota-0.2.1.tgz
+https://github.com/<owner>/<repo>/releases/download/v0.41.0/local-model-quota-0.2.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-git-explorer-0.5.2.tgz
 https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-mcp-settings-0.1.1.tgz
@@ -75,7 +75,7 @@ dsh plugin --profile web add \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-command-runner-0.2.0.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.34.0/local-codex-images-0.1.6.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-codex-login-0.1.0.tgz \
-  https://github.com/<owner>/<repo>/releases/download/v0.36.0/local-model-quota-0.2.1.tgz \
+  https://github.com/<owner>/<repo>/releases/download/v0.41.0/local-model-quota-0.2.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-feishu-bridge-0.1.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-git-explorer-0.5.2.tgz \
   https://github.com/<owner>/<repo>/releases/download/v0.31.0/local-mcp-settings-0.1.1.tgz \

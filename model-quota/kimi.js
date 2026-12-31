@@ -60,15 +60,19 @@ function legacyReset(detail) {
   return detail?.resetAt ?? detail?.resetTime ?? detail?.reset_at ?? detail?.reset_time
 }
 
+function closeReset(a, b) {
+  if (a === null || b === null) return true
+  return Math.abs(a - b) <= 60_000
+}
+
 /** Normalize both quota payloads used by Kimi's official CLIs. */
 export function parseKimiWindows(body) {
+  const usages = body?.usages
+  const hasModernUsages = usages !== null && typeof usages === 'object' && Object.keys(usages).length > 0
   const modern = WINDOWS.map(([field, label, duration]) => {
-    const item = body?.usages?.[field]
+    const item = usages?.[field]
     return windowFromRatio(label, duration, number(item?.used_ratio), item?.reset_time)
   })
-  // The counted buckets have matched enforcement even when the parallel 5h/7d
-  // ratios were incorrectly zero (MoonshotAI/kimi-code#3908).
-  const summary = windowFromRatio('week', 604_800, legacyRatio(body?.usage), legacyReset(body?.usage))
   let short = null
   for (const item of Array.isArray(body?.limits) ? body.limits : []) {
     const duration = number(item?.window?.duration)
@@ -82,6 +86,17 @@ export function parseKimiWindows(body) {
     if (short !== null) break
   }
   const [modernShort, modernWeek, monthTotal, monthCode] = modern
+  // The counted buckets have matched enforcement even when the parallel 5h/7d
+  // ratios were incorrectly zero (MoonshotAI/kimi-code#3908). Top-level `usage`
+  // is only the 7-day counter when `limit_7d` exists and describes the same reset
+  // instant, or in legacy payloads with no `usages` map at all. Monthly-only
+  // plans (5h + month pools, no limit_7d) still receive a placeholder `usage`
+  // stuck at 100% remaining — never surface that as a weekly window
+  // (MoonshotAI/kimi-code#4046, matching official Kimi Code's `quotaUsageRows`).
+  const countedWeek = windowFromRatio('week', 604_800, legacyRatio(body?.usage), legacyReset(body?.usage))
+  const summary = countedWeek !== null && (modernWeek !== null
+    ? closeReset(countedWeek.resetAt, modernWeek.resetAt)
+    : !hasModernUsages) ? countedWeek : null
   return [short ?? modernShort, summary ?? modernWeek, monthTotal, monthCode].filter(Boolean)
 }
 

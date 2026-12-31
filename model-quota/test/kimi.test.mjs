@@ -67,6 +67,48 @@ test('prefers reported 5h and weekly counts over contradictory zero ratios', () 
   ])
 })
 
+test('ignores placeholder legacy usage on monthly-only plans without limit_7d', async () => {
+  const body = {
+    usage: { limit: '100', remaining: '100', resetTime: '2027-01-04T02:33:55.035764Z' },
+    limits: [{ window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
+      detail: { limit: '100', used: '22', remaining: '78', resetTime: '2026-12-31T06:33:55.035764Z' } }],
+    usages: {
+      limit_5h: { used_ratio: 0.224, reset_time: '2026-12-31T06:33:54Z' },
+      limit_month_total: { used_ratio: 0.09, reset_time: '2027-01-20T02:33:55Z' },
+      limit_month_code: { used_ratio: 0.08, reset_time: '2027-01-20T02:33:55Z' },
+    },
+  }
+  const windows = parseKimiWindows(body)
+  assert.deepEqual(windows.map(({ label, remainingPercent }) => [label, remainingPercent]), [
+    ['5h', 78], ['monthTotal', 91], ['monthCode', 92],
+  ])
+
+  const host = mount({ fetch: async () => Response.json(body) })
+  const payload = await (await host.fetch('provider=kimi-coding&fresh=1')).json()
+  assert.equal(payload.available, true)
+  assert.deepEqual(payload.windows.map((entry) => entry.label), ['5h', 'monthTotal', 'monthCode'])
+  assert.equal(payload.limitReached, false)
+})
+
+test('only lets a legacy weekly counter override limit_7d for the same window', () => {
+  const mismatched = parseKimiWindows({
+    usage: { limit: '100', remaining: '100', resetTime: '2027-01-04T02:33:55Z' },
+    usages: { limit_7d: { used_ratio: 0.3, reset_time: '2027-01-05T02:33:55Z' } },
+  })
+  assert.deepEqual(mismatched.map(({ label, remainingPercent }) => [label, remainingPercent]), [['week', 70]])
+
+  // Payloads from before `usages` existed still use `usage` as the weekly counter.
+  const legacyOnly = parseKimiWindows({
+    usage: { limit: '100', remaining: '100', resetTime: '2026-08-21T01:20:19.901916Z' },
+    limits: [{ window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
+      detail: { remaining: '80', limit: '100', resetTime: '2026-08-14T16:20:19.901916Z' } }],
+    totalQuota: {},
+  })
+  assert.deepEqual(legacyOnly.map(({ label, remainingPercent }) => [label, remainingPercent]), [
+    ['5h', 80], ['week', 100],
+  ])
+})
+
 test('Kimi and Codex dispatch to their own credentials, upstreams and caches', async () => {
   const calls = []
   const host = mount({ fetch: async (url, options) => {
