@@ -19,7 +19,13 @@ window.__ModuleLoader__.load({
       'diag.account': 'Evoxt did not accept the API Username. Copy it from the Evoxt API Credentials page.',
       'diag.target': 'Evoxt could not find this VPS. Try the numeric Service ID from its details page.',
       'diag.parameters': 'Evoxt reported missing request parameters. If you entered an IP, try the numeric Service ID.',
-      'diag.auth': 'Evoxt denied access but did not specify which credential or setting is wrong.',
+      'diag.auth': 'Evoxt denied access. Check the username, keys and allowed IPs.',
+      'diag.limited': 'Evoxt is limiting requests.',
+      cached: 'Last reading: {used} / {total} GB at {time} (Beijing time).',
+      retry: 'Retrying automatically.', nextRetry: 'Next retry: {time} (Beijing time).',
+      saveAfter: 'Try saving again after {time} (Beijing time).',
+      retryShort: 'Retrying', limitedShort: 'Rate limited', deniedShort: 'Denied', timeoutShort: 'Timeout',
+      networkShort: 'No connection', serverShort: 'API error', dataShort: 'Invalid data',
       'diag.api-error': 'Evoxt reported an error without a recognized reason.',
       'diag.http': 'The Evoxt API returned an HTTP error.',
       'diag.non-json': 'Evoxt returned a response that is not JSON.',
@@ -47,7 +53,13 @@ window.__ModuleLoader__.load({
       'diag.account': 'Evoxt 没有接受这个 API Username。请从 Evoxt API 凭据页复制该字段。',
       'diag.target': 'Evoxt 找不到这台 VPS。请试用详情页里的数字 Service ID。',
       'diag.parameters': 'Evoxt 报告缺少请求参数。如果填的是 IP，请试用数字 Service ID。',
-      'diag.auth': 'Evoxt 拒绝了访问，但没有指出具体是哪项凭据或设置有误。',
+      'diag.auth': 'Evoxt 拒绝访问，请检查用户名、密钥和放行的出口 IP。',
+      'diag.limited': 'Evoxt 暂时限制了请求频率。',
+      cached: '上次用量：{used} / {total} GB（北京时间 {time}）。',
+      retry: '正在自动重试。', nextRetry: '下次重试：北京时间 {time}。',
+      saveAfter: '请在北京时间 {time} 后重新保存。',
+      retryShort: '重试中', limitedShort: '限流中', deniedShort: '访问被拒', timeoutShort: '查询超时',
+      networkShort: '连接失败', serverShort: '服务异常', dataShort: '数据异常',
       'diag.api-error': 'Evoxt 报告了错误，但没有给出可识别的原因。',
       'diag.http': 'Evoxt 接口返回 HTTP 错误。',
       'diag.non-json': 'Evoxt 返回的不是 JSON。',
@@ -103,11 +115,23 @@ window.__ModuleLoader__.load({
     const diagnosticCodes = new Set([
       'allowlist', 'account', 'target', 'parameters', 'auth', 'api-error', 'http', 'non-json', 'fields', 'timeout', 'network',
     ]);
-    function saveErrorText(tr, error) {
-      const { code, httpStatus, total, used } = error.diagnostic ?? {};
-      if (!diagnosticCodes.has(code)) return tr(error.key);
+    function failureCaption({ status, diagnostic, retrying }) {
+      if (retrying) return 'retryShort';
+      if (status === 'unauthorized') return 'deniedShort';
+      const { code, httpStatus } = diagnostic ?? {};
+      if (httpStatus === 429) return 'limitedShort';
+      if (httpStatus >= 500) return 'serverShort';
+      if (httpStatus === 408 || code === 'timeout') return 'timeoutShort';
+      if (code === 'network') return 'networkShort';
+      if (code === 'fields' || code === 'non-json') return 'dataShort';
+      return 'failedShort';
+    }
+    function diagnosticText(tr, key, diagnostic) {
+      const { code, httpStatus, total, used } = diagnostic ?? {};
+      if (!diagnosticCodes.has(code)) return tr(key);
       const field = status => tr(`diag.field.${['missing', 'invalid', 'valid'].includes(status) ? status : 'invalid'}`);
-      const message = tr(`diag.${code}`, code === 'fields' ? { total: field(total), used: field(used) } : {});
+      const message = tr(httpStatus === 429 ? 'diag.limited' : `diag.${code}`,
+        code === 'fields' ? { total: field(total), used: field(used) } : {});
       return Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
         ? `${message} (${tr('diag.httpStatus', { status: httpStatus })})` : message;
     }
@@ -151,7 +175,10 @@ window.__ModuleLoader__.load({
             if (controller.signal.aborted) return;
             setView(data);
             setOffline(false);
-            if (data.status === 'waiting' && data.inWindow) delay = 2000;
+            if (data.retrying || (data.status === 'waiting' && data.inWindow)) delay = 2000;
+            else if (data.diagnostic && data.nextPollAt > Date.now()) {
+              delay = Math.min(delay, Math.max(2000, data.nextPollAt - Date.now() + 250));
+            }
           } catch {
             if (!controller.signal.aborted) setOffline(true);
           } finally {
@@ -184,7 +211,7 @@ window.__ModuleLoader__.load({
             const code = data?.error;
             setError({
               key: ['invalid', 'unauthorized', 'unavailable'].includes(code) ? code : 'save-failed',
-              diagnostic: data?.diagnostic,
+              diagnostic: data?.diagnostic, retryAt: data?.retryAt,
             });
             return;
           }
@@ -209,19 +236,28 @@ window.__ModuleLoader__.load({
       const percent = used === null ? '—' : `${Math.round(used * 100)}%`;
       const failure = offline || status === 'unavailable' || status === 'unauthorized';
       const date = value => new Date(value).toLocaleString(undefined, {
-        timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+        timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
       });
       const number = value => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-      const details = [name];
-      if (sample) details.push(tr('detail', { used: number(sample.used), total: number(sample.total), time: date(sample.sampledAt) }));
+      const usage = sample && tr(failure ? 'cached' : 'detail', {
+        used: number(sample.used), total: number(sample.total), time: date(sample.sampledAt),
+      });
       const paused = view?.inWindow === false && view.nextPollAt !== null;
-      const state = offline ? 'offline' : failure ? status : paused
-        ? (status === 'waiting' ? 'pendingOvernight' : 'paused') : status === 'waiting' ? 'waiting' : null;
-      const stateText = state ? tr(state, paused ? { time: date(view.nextPollAt) } : {}) : null;
-      const stateCaption = state && tr(offline ? 'offlineShort' : failure ? 'failedShort' : `${state}Short`);
-      if (stateText) details.push(stateText);
-      if (paused && failure) details.push(tr('paused', { time: date(view.nextPollAt) }));
-      details.push(tr('edit'));
+      let stateCaption, stateText;
+      if (offline) {
+        stateCaption = tr('offlineShort');
+        stateText = tr('offline');
+      } else if (failure) {
+        stateCaption = tr(failureCaption(view));
+        stateText = diagnosticText(tr, status, view.diagnostic);
+        if (view.retrying) stateText += ` ${tr('retry')}`;
+        else if (view.nextPollAt) stateText += ` ${tr(paused ? 'paused' : 'nextRetry', { time: date(view.nextPollAt) })}`;
+      } else if (paused || status === 'waiting') {
+        const state = paused ? (status === 'waiting' ? 'pendingOvernight' : 'paused') : 'waiting';
+        stateCaption = tr(`${state}Short`);
+        stateText = tr(state, paused ? { time: date(view.nextPollAt) } : {});
+      }
+      const details = [name, usage, stateText, tr('edit')].filter(Boolean);
       const field = (key, type = 'text', maxLength = 256) => h('label', null, tr(key), h('input', {
         name: key, type, maxLength, required: true, autoComplete: type === 'password' ? 'new-password' : 'off', spellCheck: false,
       }));
@@ -251,12 +287,13 @@ window.__ModuleLoader__.load({
           onClose: event => { event.currentTarget.querySelector('form')?.reset(); setError(null); },
         }, h('form', { onSubmit: submit, autoComplete: 'off' },
           h('h2', { id: dialogTitle }, tr('setup')),
+          !saving && !error && failure && h('p', { role: 'status' }, [stateText, usage].filter(Boolean).join(' ')),
           h('p', { id: formStatus }, tr('hint'), ' ', h('a', {
             href: 'https://console.evoxt.com/apicredentials.php', target: '_blank', rel: 'noopener noreferrer',
           }, tr('credentials'))),
-          !saving && !error && (status === 'unauthorized' || status === 'unavailable') && h('p', { role: 'status' }, tr(status)),
           field('username'), field('target', 'text', 64), field('publicKey', 'password', 512), field('privateKey', 'password', 512),
-          error && h('p', { role: 'alert' }, saveErrorText(tr, error)),
+          error && h('p', { role: 'alert' }, diagnosticText(tr, error.key, error.diagnostic),
+            Number.isFinite(error.retryAt) && ` ${tr('saveAfter', { time: date(error.retryAt) })}`),
           h('footer', null,
             h('button', { type: 'button', disabled: saving, onClick: () => dialog.current?.close() }, tr('cancel')),
             h('button', { type: 'submit', disabled: saving }, tr(saving ? 'saving' : 'save'))))));

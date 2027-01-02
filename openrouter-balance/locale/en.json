@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenRouter balance",
+    "description": "Shows the remaining OpenRouter credit balance in the right half of the sidebar's network row, next to Evoxt traffic. The DSH Host refreshes it every five minutes with the saved key; click the meter to set or replace the key."
+  }
+}

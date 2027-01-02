@@ -5,6 +5,10 @@ const KEY = 'evoxt-traffic/vps';
 const ROUTE = '/api/evoxt-traffic';
 const ENDPOINT = 'https://api.evoxt.com/listserver';
 const POLL_INTERVAL = 60_000;
+// Even two slow attempts plus the retry delay fit in one polling interval.
+const POLL_TIMEOUT = 25_000;
+const RETRY_DELAY = 5_000;
+const VALIDATION_TIMEOUT = 10_000; // Must finish before the sidebar's 12s save deadline.
 const MAX_BACKOFF = 15 * POLL_INTERVAL;
 const MAX_TIMER_DELAY = 2_147_483_647;
 
@@ -80,13 +84,13 @@ function trafficField(raw, key, positive = false) {
   return value === null || (positive && value === 0) ? 'invalid' : 'valid';
 }
 
-export async function queryTraffic(binding, signal, fetcher = fetch, clock = Date.now) {
+export async function queryTraffic(binding, signal, fetcher = fetch, clock = Date.now, timeoutMs = POLL_TIMEOUT) {
   const url = new URL(ENDPOINT);
   url.searchParams.set('username', binding.username);
   const isAddress = isIP(binding.target);
   url.searchParams.set(isAddress ? 'serverip' : 'serviceid', binding.target);
   const token = Buffer.from(`${binding.publicKey}:${binding.privateKey}`).toString('base64');
-  const timeout = AbortSignal.timeout(10_000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response;
   let raw;
   try {
@@ -95,14 +99,16 @@ export async function queryTraffic(binding, signal, fetcher = fetch, clock = Dat
       headers: { accept: 'application/json', authorization: `Basic ${token}` },
       signal: AbortSignal.any([signal, timeout]),
     });
-    if (response.status === 429) {
+    if (response.status === 429 || (response.status >= 500 && response.headers.has('retry-after'))) {
       void response.body?.cancel().catch(() => {});
-      return { ...rejected('http', 429), retryAt: retryAfterAt(response.headers.get('retry-after'), clock()) };
+      return { ...rejected('http', response.status), retryAt: retryAfterAt(response.headers.get('retry-after'), clock()) };
     }
     raw = await response.json();
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (timeout.aborted) return rejected('timeout', response?.status);
+    if (timeout.aborted || error?.cause?.code === 'UND_ERR_CONNECT_TIMEOUT') {
+      return rejected('timeout', response?.status);
+    }
     if (!response) return rejected('network');
     if (!response.ok) return apiRejection(null, response.status) ?? rejected('http', response.status);
     return rejected(error instanceof SyntaxError ? 'non-json' : 'network', response.status);
@@ -118,25 +124,51 @@ export async function queryTraffic(binding, signal, fetcher = fetch, clock = Dat
   });
 }
 
+function isTransient({ status, diagnostic }) {
+  if (status !== 'unavailable' || !diagnostic) return false;
+  const { code, httpStatus } = diagnostic;
+  if (httpStatus >= 400) return httpStatus === 408 || httpStatus >= 500;
+  return code === 'network' || code === 'timeout';
+}
+
 // One scheduler per Host. All browser tabs only read the published snapshot.
-export function createMonitor({ clock = Date.now, query = queryTraffic, timers = globalThis } = {}) {
+export function createMonitor({ clock = Date.now, query = queryTraffic, timers = globalThis, onFailure } = {}) {
   let binding = null;
   let status = 'unconfigured';
   let sample = null;
+  let diagnostic;
+  let retrying = false;
   let nextPollAt = null;
   let backoff = POLL_INTERVAL;
   let limitedUntil = 0;
+  let limitStatus;
   let active;
   let timer;
   let disposed = false;
 
+  function publish(result, retry = false) {
+    const previous = diagnostic;
+    status = result.status;
+    if (result.sample) sample = result.sample;
+    diagnostic = result.diagnostic;
+    retrying = retry;
+    if (diagnostic && (previous?.code !== diagnostic.code || previous?.httpStatus !== diagnostic.httpStatus)) {
+      onFailure?.(diagnostic.code, diagnostic.httpStatus);
+    }
+  }
+
   function observeLimit(result) {
-    if (result.diagnostic?.httpStatus !== 429) return false;
-    backoff = Math.min(backoff * 2, MAX_BACKOFF);
-    limitedUntil = Math.max(limitedUntil, clock() + backoff, result.retryAt ?? 0);
-    if (binding) {
-      nextPollAt = Math.max(nextPollAt, limitedUntil);
-      status = 'unavailable';
+    const httpStatus = result.diagnostic?.httpStatus;
+    if (httpStatus !== 429 && !result.retryAt) return false;
+    if (httpStatus === 429) backoff = Math.min(backoff * 2, MAX_BACKOFF);
+    const until = Math.max(httpStatus === 429 ? clock() + backoff : 0, result.retryAt ?? 0);
+    if (until >= limitedUntil) {
+      limitedUntil = until;
+      limitStatus = httpStatus;
+      if (binding) {
+        nextPollAt = Math.max(nextPollAt, limitedUntil);
+        publish(result);
+      }
     }
     return true;
   }
@@ -156,13 +188,16 @@ export function createMonitor({ clock = Date.now, query = queryTraffic, timers =
     const current = binding;
     void (async () => {
       try {
-        const result = await query(current, controller.signal);
-        if (active !== controller) return;
-        status = result.status;
-        if (result.sample) sample = result.sample;
-        if (!observeLimit(result) && clock() >= limitedUntil) backoff = POLL_INTERVAL;
+        const result = await query(current, controller.signal, fetch, clock, POLL_TIMEOUT);
+        // A concurrent validation may already have imposed a longer cooldown.
+        if (active !== controller || observeLimit(result) || clock() < limitedUntil) return;
+        backoff = POLL_INTERVAL;
+        // Spend at most one extra request per outage. A success re-arms it.
+        const retry = (status === 'ok' || status === 'waiting') && isTransient(result);
+        if (retry) nextPollAt = clock() + RETRY_DELAY;
+        publish(result, retry);
       } catch {
-        if (active === controller) status = 'unavailable';
+        if (active === controller && clock() >= limitedUntil) publish(rejected('internal'));
       } finally {
         if (active === controller) {
           active = undefined;
@@ -174,9 +209,12 @@ export function createMonitor({ clock = Date.now, query = queryTraffic, timers =
 
   return {
     async validate(value, signal) {
-      if (clock() < limitedUntil) return rejected('http', 429);
-      const result = await query(value, signal);
-      if (!disposed && observeLimit(result)) tick();
+      if (clock() < limitedUntil) return { ...rejected('http', limitStatus), retryAt: limitedUntil };
+      const result = await query(value, signal, fetch, clock, VALIDATION_TIMEOUT);
+      if (!disposed && observeLimit(result)) {
+        tick();
+        return { ...result, retryAt: limitedUntil };
+      }
       return result;
     },
     bind(value, validated) {
@@ -189,11 +227,15 @@ export function createMonitor({ clock = Date.now, query = queryTraffic, timers =
       nextPollAt = value ? Math.max(firstPoll, limitedUntil) : null;
       if (clock() >= limitedUntil) backoff = POLL_INTERVAL;
       status = sample ? 'ok' : value ? 'waiting' : 'unconfigured';
+      diagnostic = undefined;
+      retrying = false;
       tick();
     },
     read() {
-      // Keep the existing sidebar response compatible; the polling window is now always open.
-      return { status, sample, inWindow: true, nextPollAt };
+      // Diagnostics are locally classified, never an upstream body or exception.
+      return { status, sample, inWindow: true, nextPollAt,
+        ...(diagnostic && { diagnostic, retrying: retrying || !!active }),
+      };
     },
     dispose() {
       disposed = true;
@@ -212,7 +254,11 @@ function reply(value, status = 200) {
 export async function apply(ctx) {
   const saved = await ctx.credentials.readRecord(KEY);
   ctx.effect(() => {
-    const monitor = createMonitor();
+    const monitor = createMonitor({
+      onFailure(code, httpStatus) {
+        ctx.logger?.warn('evoxt-traffic: %s%s', code, httpStatus ? ` (HTTP ${httpStatus})` : '');
+      },
+    });
     let queue = Promise.resolve();
     let disposed = false;
     const unregister = ctx.connection.fetch.register({
@@ -241,7 +287,7 @@ export async function apply(ctx) {
           if (result?.status !== 'ok') {
             return reply({
               error: result?.status === 'unauthorized' ? 'unauthorized' : 'unavailable',
-              diagnostic: result?.diagnostic,
+              diagnostic: result?.diagnostic, retryAt: result?.retryAt,
             }, 422);
           }
           if (disposed || request.signal.aborted) return reply({ error: 'save-failed' }, 503);

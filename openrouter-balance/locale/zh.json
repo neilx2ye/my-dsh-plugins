@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenRouter 余额",
+    "description": "在侧栏网络行右半显示 OpenRouter 剩余余额，与 Evoxt 流量共用一行。DSH 宿主用已保存的密钥每五分钟查询一次；点击余额条可设置或更换密钥。"
+  }
+}
